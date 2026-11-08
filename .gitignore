@@ -1,0 +1,48 @@
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# JavaScript dependencies and build output
+node_modules/
+dist/
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local tooling and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# User-uploaded files and local logs
+uploads/
+*.log
+
+# Credentials, private keys, and OAuth tokens
+*.pem
+*.key
+credentials.json
+client_secret*.json
+token.json
+service-account*.json
+
+# Local databases and runtime data
+*.db
+*.sqlite
+*.sqlite3
+instance/
+
+# Test and coverage artifacts
+.coverage
+htmlcov/
+coverage/
+test-results/
+playwright-report/

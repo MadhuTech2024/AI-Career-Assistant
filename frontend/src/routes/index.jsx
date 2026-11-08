@@ -1,0 +1,92 @@
+import { Navigate, createBrowserRouter } from "react-router-dom";
+import ProtectedRoute from "../components/ProtectedRoute.jsx";
+import AppLayout from "../layouts/AppLayout.jsx";
+import CoverLettersPage from "../pages/CoverLetters.jsx";
+import DashboardPage from "../pages/DashboardPage.jsx";
+import LoginPage from "../pages/LoginPage.jsx";
+import ProfilePage from "../pages/ProfilePage.jsx";
+import ResumeAnalyzerPage from "../pages/ResumeAnalyzerPage.jsx";
+import SignupPage from "../pages/SignupPage.jsx";
+
+const router = createBrowserRouter([
+  { path: "/login", element: <LoginPage /> },
+  { path: "/signup", element: <SignupPage /> },
+  {
+    path: "/",
+    element: (
+      <ProtectedRoute>
+        <AppLayout />
+      </ProtectedRoute>
+    ),
+    children: [
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: "dashboard", element: <DashboardPage /> },
+      {
+        path: "job-recommendations",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/JobRecommendationsPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      { path: "resume-analyzer", element: <ResumeAnalyzerPage /> },
+      { path: "cover-letters", element: <CoverLettersPage /> },
+      {
+        path: "job-search",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/JobSearchPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      {
+        path: "ai-agent",
+        lazy: async () => {
+          const { default: Component } = await import("../pages/AgentPage.jsx");
+          return { Component };
+        },
+      },
+      {
+        path: "applications",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/ApplicationsPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      {
+        path: "interviews",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/InterviewsPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      {
+        path: "reminders",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/RemindersPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      {
+        path: "analytics",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/AnalyticsPage.jsx"
+          );
+          return { Component };
+        },
+      },
+      { path: "profile", element: <ProfilePage /> },
+    ],
+  },
+]);
+
+export default router;
