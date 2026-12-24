@@ -52,6 +52,20 @@ export async function analyzeResume(resumeId, { signal } = {}) {
   return data;
 }
 
+export async function updateResumeTechnicalSkills(
+  resumeId,
+  technicalSkills,
+  { signal } = {},
+) {
+  const { data } = await api.patch(
+    `/resumes/${resumeId}/skills`,
+    { technical_skills: technicalSkills },
+    { signal },
+  );
+  invalidateRecommendationsCache();
+  return data;
+}
+
 export async function setPrimaryResume(resumeId, { signal } = {}) {
   const { data } = await api.put(`/resumes/${resumeId}/primary`, null, {
     signal,

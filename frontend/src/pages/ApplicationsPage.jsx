@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -15,6 +16,7 @@ import { getApplicationActivity } from "../services/activityService.js";
 import { listInterviews } from "../services/interviewService.js";
 import {
   APPLICATION_STATUSES,
+  deleteApplication,
   getApplications,
   updateJobStatus,
 } from "../services/jobService.js";
@@ -78,7 +80,9 @@ export default function ApplicationsPage() {
   const [activeStatus, setActiveStatus] = useState("All");
   const [query, setQuery] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
 
   const refreshApplications = useCallback(async (signal) => {
     setLoading(true);
@@ -187,6 +191,7 @@ export default function ApplicationsPage() {
     if (updatingId !== null || application.status === status) return;
     setUpdatingId(application.id);
     setActionError("");
+    setActionNotice("");
     try {
       const updated = await updateJobStatus(application.job_id, status);
       setApplications((current) =>
@@ -203,6 +208,48 @@ export default function ApplicationsPage() {
       setActionError(friendlyError(error));
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  async function removeTracker(application) {
+    if (deletingId !== null) return;
+    const jobName = `${application.job?.title || "this job"} at ${
+      application.job?.company || "this company"
+    }`;
+    if (
+      !window.confirm(
+        `Remove the application tracker for ${jobName}? This also deletes its tracker history, reminders, and interviews. The saved job listing will remain available in Job Search.`,
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId(application.id);
+    setActionError("");
+    setActionNotice("");
+    try {
+      await deleteApplication(application.id);
+      setApplications((current) =>
+        current.filter((item) => item.id !== application.id),
+      );
+      setInterviewsByApplication((current) => {
+        const updated = { ...current };
+        delete updated[application.id];
+        return updated;
+      });
+      setActivityByApplication((current) => {
+        const updated = { ...current };
+        delete updated[application.id];
+        return updated;
+      });
+      setExpandedTimelineId((current) =>
+        current === application.id ? null : current,
+      );
+      setActionNotice("Application tracking entry removed. The saved job remains available in Job Search.");
+    } catch (error) {
+      setActionError(friendlyError(error));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -329,6 +376,11 @@ export default function ApplicationsPage() {
             {actionError}
           </p>
         )}
+        {actionNotice && (
+          <p className="border-b border-emerald-400/10 px-4 py-3 text-xs text-emerald-200 sm:px-5" role="status">
+            {actionNotice}
+          </p>
+        )}
 
         <div className="hidden grid-cols-[1.1fr_1.7fr_0.8fr_1.4fr] gap-4 border-b border-white/[0.05] px-5 py-3 text-[9px] font-semibold uppercase tracking-wider text-slate-600 lg:grid">
           <span>Company</span>
@@ -393,12 +445,12 @@ export default function ApplicationsPage() {
                   <CalendarDays aria-hidden="true" size={12} />
                   {formatDate(application.created_at)}
                 </div>
-                <label className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
                   <span className="lg:sr-only">Application status</span>
                   <select
                     aria-label={`Status for ${application.job?.title || "application"}`}
                     className="min-h-9 max-w-full rounded-lg border border-white/[0.08] bg-[#171722] px-2.5 text-[11px] text-slate-200 outline-none focus:border-violet-400/50 disabled:opacity-50"
-                    disabled={updatingId !== null}
+                    disabled={updatingId !== null || deletingId !== null}
                     onChange={(event) =>
                       void changeStatus(application, event.target.value)
                     }
@@ -417,7 +469,24 @@ export default function ApplicationsPage() {
                       size={13}
                     />
                   )}
-                </label>
+                  <button
+                    aria-label={`Remove tracker for ${application.job?.title || "application"}`}
+                    className="inline-flex size-9 items-center justify-center rounded-lg border border-white/[0.07] text-slate-500 hover:border-rose-300/20 hover:text-rose-200 disabled:opacity-50"
+                    disabled={deletingId !== null || updatingId !== null}
+                    onClick={() => void removeTracker(application)}
+                    type="button"
+                  >
+                    {deletingId === application.id ? (
+                      <LoaderCircle
+                        aria-label="Removing tracker"
+                        className="animate-spin"
+                        size={13}
+                      />
+                    ) : (
+                      <Trash2 aria-hidden="true" size={13} />
+                    )}
+                  </button>
+                </div>
                 <div className="lg:col-span-4">
                   <button
                     aria-expanded={expandedTimelineId === application.id}

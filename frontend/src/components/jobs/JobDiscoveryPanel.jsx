@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getResumes } from "../../services/resumeService.js";
+import {
+  getResumeAnalyses,
+  getResumes,
+} from "../../services/resumeService.js";
 import {
   getJobDiscoveryProviders,
   saveDiscoveredJob,
@@ -151,6 +154,9 @@ export default function JobDiscoveryPanel({
   const [providers, setProviders] = useState([]);
   const [resumes, setResumes] = useState([]);
   const [selectedResumeId, setSelectedResumeId] = useState("");
+  const [resumeAnalysis, setResumeAnalysis] = useState(null);
+  const [resumeAnalysisLoading, setResumeAnalysisLoading] = useState(false);
+  const [resumeAnalysisError, setResumeAnalysisError] = useState("");
   const [keywords, setKeywords] = useState("");
   const [company, setCompany] = useState("");
   const [location, setLocation] = useState("");
@@ -172,6 +178,11 @@ export default function JobDiscoveryPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [savingId, setSavingId] = useState("");
+  const selectedResume =
+    resumes.find((resume) => String(resume.id) === selectedResumeId) ||
+    resumes.find((resume) => resume.is_primary) ||
+    resumes[0] ||
+    null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -185,6 +196,35 @@ export default function JobDiscoveryPanel({
       .finally(() => setProvidersLoading(false));
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!selectedResume) {
+      setResumeAnalysis(null);
+      setResumeAnalysisError("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setResumeAnalysis(null);
+    setResumeAnalysisError("");
+    setResumeAnalysisLoading(true);
+    getResumeAnalyses(selectedResume.id, { signal: controller.signal })
+      .then((analyses) => {
+        const selectedAnalysis = analyses.find(
+          (record) => record.resume_id === selectedResume.id,
+        );
+        setResumeAnalysis(selectedAnalysis?.analysis || null);
+      })
+      .catch((loadError) => {
+        if (loadError?.code !== "ERR_CANCELED") {
+          setResumeAnalysisError(messageFor(loadError, "load resume analysis"));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setResumeAnalysisLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedResume?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -207,6 +247,7 @@ export default function JobDiscoveryPanel({
   }
 
   async function runSearch(nextPage = 1, refresh = false) {
+    const suggestedRole = resumeAnalysis?.suggested_job_roles?.[0] || "";
     const parsedSkills = skills
       .split(",")
       .map((item) => item.trim())
@@ -216,7 +257,8 @@ export default function JobDiscoveryPanel({
       !keywords.trim() &&
       !company.trim() &&
       !location.trim() &&
-      parsedSkills.length === 0
+      parsedSkills.length === 0 &&
+      !suggestedRole
     ) {
       setError("Enter a role, company, location, or skill to search.");
       return;
@@ -239,7 +281,7 @@ export default function JobDiscoveryPanel({
     setNotice("");
     try {
       const response = await searchDiscoveredJobs({
-        keywords: keywords.trim() || null,
+        keywords: keywords.trim() || suggestedRole || null,
         company: company.trim() || null,
         location: location.trim() || null,
         skills: parsedSkills,
@@ -256,7 +298,7 @@ export default function JobDiscoveryPanel({
         salary_period: salaryPeriod || null,
         page: nextPage,
         page_size: 20,
-        resume_id: selectedResumeId ? Number(selectedResumeId) : null,
+        resume_id: selectedResume?.id ?? null,
         sort,
         refresh,
       });
@@ -404,7 +446,7 @@ export default function JobDiscoveryPanel({
               </label>
               <label className="min-w-0">
                 <span className="mb-1.5 block text-[10px] text-slate-400">
-                  Skills (comma-separated)
+                  Additional skills (comma-separated)
                 </span>
                 <input
                   className="min-h-10 w-full rounded-lg border border-white/[0.08] bg-[#0b0b12] px-3 text-xs text-slate-200 outline-none focus:border-violet-400/50"
@@ -432,6 +474,51 @@ export default function JobDiscoveryPanel({
                 </select>
               </label>
             </div>
+            {selectedResume && (
+              <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                <p className="text-[10px] font-medium text-slate-300">
+                  Resume-based search and matching
+                </p>
+                {resumeAnalysisLoading ? (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Loading the selected resume profile…
+                  </p>
+                ) : resumeAnalysisError ? (
+                  <p className="mt-1 text-[10px] text-rose-200" role="alert">
+                    {resumeAnalysisError}
+                  </p>
+                ) : resumeAnalysis ? (
+                  <>
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      {resumeAnalysis.technical_skills?.length
+                        ? `Match scores use ${resumeAnalysis.technical_skills.join(", ")} from ${selectedResume.file_name}.`
+                        : "No technical skills were extracted. Review the resume analysis to improve matching."}
+                    </p>
+                    {resumeAnalysis.suggested_job_roles?.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <span className="self-center text-[9px] text-slate-600">
+                          Suggested roles:
+                        </span>
+                        {resumeAnalysis.suggested_job_roles.slice(0, 5).map((role) => (
+                          <button
+                            className="rounded-full border border-violet-300/10 px-2 py-1 text-[9px] text-violet-200 hover:bg-violet-300/[0.06]"
+                            key={role}
+                            onClick={() => setKeywords(role)}
+                            type="button"
+                          >
+                            {role}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Analyze this resume first to use extracted skills and suggested roles.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="grid gap-4 lg:grid-cols-2">
               <fieldset>

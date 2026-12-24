@@ -60,6 +60,7 @@ class JobResponse(BaseModel):
     salary_period: str | None = None
     notes: str | None = None
     is_archived: bool = False
+    has_application: bool = True
     created_at: datetime
     application_status: ApplicationStatus
 
@@ -114,6 +115,10 @@ class ApplicationResponse(BaseModel):
 class ApplicationListResponse(BaseModel):
     applications: list[ApplicationResponse]
     total: int
+
+
+class ApplicationDeleteResponse(BaseModel):
+    message: str
 
 
 class ApplicationStatusHistoryResponse(BaseModel):

@@ -403,7 +403,16 @@ def test_search_uses_primary_saved_analysis_without_calling_gemini(
                 source="Greenhouse",
                 source_job_id="505",
                 required_skills=["Python", "PostgreSQL"],
-            )
+            ),
+            RawJobListing(
+                title="Python API Engineer",
+                company="Acme",
+                description="Python APIs and FastAPI.",
+                job_url="https://boards.greenhouse.io/acme/jobs/506",
+                source="Greenhouse",
+                source_job_id="506",
+                required_skills=["Python", "FastAPI"],
+            ),
         ]
 
     monkeypatch.setattr(API_PROVIDERS["greenhouse"], "fetch", fake_fetch)
@@ -414,9 +423,12 @@ def test_search_uses_primary_saved_analysis_without_calling_gemini(
     )
 
     assert response.status_code == 200
-    result = response.json()["jobs"][0]
+    results = {job["title"]: job for job in response.json()["jobs"]}
+    result = results["Python Engineer"]
+    full_match = results["Python API Engineer"]
     assert response.json()["resume_id"] == primary_resume_id
     assert result["matching_skills"] == ["Python"]
     assert result["missing_skills"] == ["PostgreSQL"]
     assert result["match_score"] == 50
     assert result["experience_compatibility"] == "unknown"
+    assert full_match["match_score"] == 100

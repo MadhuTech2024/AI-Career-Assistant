@@ -422,13 +422,21 @@ export default function JobSearchPage() {
       setJobs((current) =>
         current.map((item) =>
           item.id === job.id
-            ? { ...item, application_status: updated.application_status }
+            ? {
+                ...item,
+                application_status: updated.application_status,
+                has_application: updated.has_application,
+              }
             : item,
         ),
       );
       setJobDetails((current) =>
         current?.id === job.id
-          ? { ...current, application_status: updated.application_status }
+          ? {
+              ...current,
+              application_status: updated.application_status,
+              has_application: updated.has_application,
+            }
           : current,
       );
       setNotice(`Tracker status updated to ${updated.application_status}.`);

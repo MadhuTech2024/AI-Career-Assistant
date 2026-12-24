@@ -76,6 +76,14 @@ export async function getApplications({ status, signal } = {}) {
   return data;
 }
 
+export async function deleteApplication(applicationId, { signal } = {}) {
+  const { data } = await api.delete(`/applications/${applicationId}`, {
+    signal,
+  });
+  invalidateRecommendationsCache();
+  return data;
+}
+
 export async function getRecommendations({
   userId,
   resumeId,

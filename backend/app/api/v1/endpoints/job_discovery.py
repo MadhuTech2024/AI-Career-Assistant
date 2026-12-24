@@ -37,7 +37,7 @@ DatabaseSession = Annotated[Session, Depends(get_db)]
 AuthenticatedUser = Annotated[User, Depends(get_current_user)]
 
 
-def _job_response(job: Job, application_status: str) -> JobResponse:
+def _job_response(job: Job, application_status: str | None) -> JobResponse:
     return JobResponse(
         id=job.id,
         title=job.title,
@@ -65,8 +65,9 @@ def _job_response(job: Job, application_status: str) -> JobResponse:
         salary_period=job.salary_period,
         notes=job.notes,
         is_archived=job.is_archived,
+        has_application=application_status is not None,
         created_at=job.created_at,
-        application_status=application_status,
+        application_status=application_status or "Saved",
     )
 
 
@@ -160,7 +161,7 @@ def save_job(
         job, application = save_discovered_job(db, user, payload)
     except JobDiscoveryError as exc:
         _raise_service_error(exc)
-    return _job_response(job, application.status)
+    return _job_response(job, application.status if application else None)
 
 
 @router.delete("/saved/{job_id}", response_model=JobDeleteResponse)
@@ -192,7 +193,7 @@ def update_saved_job(
         )
     except JobError as exc:
         _raise_service_error(exc)
-    return _job_response(job, application.status)
+    return _job_response(job, application.status if application else None)
 
 
 @router.get("/{job_id}", response_model=JobResponse)
@@ -205,7 +206,7 @@ def read_discovery_job(
         job, application = get_saved_job(db, user.id, job_id)
     except JobError as exc:
         _raise_service_error(exc)
-    return _job_response(job, application.status)
+    return _job_response(job, application.status if application else None)
 
 
 @router.post("/{job_id}/match", response_model=JobMatchResponse)

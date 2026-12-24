@@ -8,6 +8,7 @@ from app.api.deps import get_current_user
 from app.database.session import get_db
 from app.models import User
 from app.schemas.jobs import (
+    ApplicationDeleteResponse,
     ApplicationListResponse,
     ApplicationStatusHistoryListResponse,
     ApplicationStatus,
@@ -26,6 +27,7 @@ from app.schemas.reminders import (
 from app.services.jobs import (
     JobError,
     count_applications,
+    delete_application_tracker,
     list_application_activity,
     list_application_status_history,
     list_applications,
@@ -63,6 +65,27 @@ def read_applications(
     return ApplicationListResponse(
         applications=applications,
         total=count_applications(db, user.id, application_status),
+    )
+
+
+@router.delete(
+    "/{application_id}",
+    response_model=ApplicationDeleteResponse,
+)
+def delete_application(
+    application_id: Annotated[int, Path(ge=1)],
+    user: AuthenticatedUser,
+    db: DatabaseSession,
+) -> ApplicationDeleteResponse:
+    try:
+        delete_application_tracker(db, user.id, application_id)
+    except JobError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    return ApplicationDeleteResponse(
+        message="Application tracker entry deleted; the saved job was retained."
     )
 
 

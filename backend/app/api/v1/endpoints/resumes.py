@@ -22,6 +22,7 @@ from app.schemas.resume_analysis import (
     ResumeAnalysisHistoryItem,
     ResumeAnalysisHistoryResponse,
     ResumeAnalysisResponse,
+    ResumeTechnicalSkillsUpdate,
 )
 from app.schemas.resumes import (
     ResumeDeleteResponse,
@@ -44,6 +45,7 @@ from app.services.resumes import (
     list_user_resumes,
     save_resume_analysis,
     set_primary_resume,
+    update_resume_technical_skills,
 )
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
@@ -274,6 +276,28 @@ def read_resume_analysis_history(
             for resume, record in records
         ]
     )
+
+
+@router.patch(
+    "/{resume_id}/skills",
+    response_model=ResumeAnalysisResponse,
+)
+def update_resume_skills(
+    resume_id: int,
+    payload: ResumeTechnicalSkillsUpdate,
+    user: AuthenticatedUser,
+    db: DatabaseSession,
+) -> ResumeAnalysisResponse:
+    try:
+        analysis = update_resume_technical_skills(
+            db,
+            user.id,
+            resume_id,
+            payload.technical_skills,
+        )
+    except ResumeUploadError as exc:
+        _raise_upload_error(exc)
+    return ResumeAnalysisResponse(resume_id=resume_id, analysis=analysis)
 
 
 @router.delete("/{resume_id}", response_model=ResumeDeleteResponse)

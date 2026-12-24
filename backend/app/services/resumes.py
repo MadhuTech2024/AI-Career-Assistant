@@ -10,6 +10,7 @@ from typing import NotRequired, TypedDict
 
 import pymupdf
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.url import URL, make_url
 from sqlalchemy.orm import Session
@@ -718,6 +719,42 @@ def save_resume_analysis(
         raise
 
     return record
+
+
+def update_resume_technical_skills(
+    db: Session,
+    user_id: int,
+    resume_id: int,
+    technical_skills: list[str],
+) -> ResumeAnalysis:
+    record = db.scalar(
+        select(ResumeAnalysisRecord)
+        .join(Resume, Resume.id == ResumeAnalysisRecord.resume_id)
+        .where(
+            ResumeAnalysisRecord.resume_id == resume_id,
+            Resume.user_id == user_id,
+        )
+        .order_by(ResumeAnalysisRecord.created_at.desc(), ResumeAnalysisRecord.id.desc())
+        .limit(1)
+    )
+    if record is None:
+        raise ResumeUploadError(
+            404,
+            "analysis_not_found",
+            "Analyze this resume before updating its technical skills.",
+        )
+
+    updated_analysis = dict(record.analysis_json)
+    updated_analysis["technical_skills"] = technical_skills
+    analysis = ResumeAnalysis.model_validate(updated_analysis)
+    record.analysis_json = analysis.model_dump(mode="json")
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    db.refresh(record)
+    return analysis
 
 
 def get_user_resume_file(

@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ApplicationsPage from "./ApplicationsPage.jsx";
 
 const jobApi = vi.hoisted(() => ({
+  deleteApplication: vi.fn(),
   getApplications: vi.fn(),
   updateJobStatus: vi.fn(),
 }));
@@ -34,9 +35,14 @@ const application = {
 };
 
 describe("ApplicationsPage activity timeline", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     jobApi.getApplications.mockResolvedValue({ applications: [application] });
     interviewApi.listInterviews.mockResolvedValue({ interviews: [], total: 0 });
+    jobApi.deleteApplication.mockResolvedValue({ message: "deleted" });
     activityApi.getApplicationActivity.mockResolvedValue({
       activities: [
         {
@@ -80,5 +86,27 @@ describe("ApplicationsPage activity timeline", () => {
         }),
       ),
     );
+  });
+
+  it("removes only the tracker entry and explains the saved listing is retained", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(
+      <MemoryRouter>
+        <ApplicationsPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Remove tracker for Software Engineer",
+      }),
+    );
+
+    expect(jobApi.deleteApplication).toHaveBeenCalledWith(17);
+    expect(
+      await screen.findByText(/saved job remains available in Job Search/i),
+    ).toBeTruthy();
+    expect(screen.getByText("No saved jobs in your tracker yet.")).toBeTruthy();
   });
 });

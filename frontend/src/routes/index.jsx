@@ -35,6 +35,15 @@ const router = createBrowserRouter([
           return { Component };
         },
       },
+      {
+        path: "jobs/recommended",
+        lazy: async () => {
+          const { default: Component } = await import(
+            "../pages/JobRecommendationsPage.jsx"
+          );
+          return { Component };
+        },
+      },
       { path: "resume-analyzer", element: <ResumeAnalyzerPage /> },
       { path: "cover-letters", element: <CoverLettersPage /> },
       {

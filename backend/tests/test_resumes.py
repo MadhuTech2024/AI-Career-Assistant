@@ -352,6 +352,10 @@ def test_all_resume_routes_require_authentication(
     assert client.get("/api/v1/resumes/1").status_code == 401
     assert client.get("/api/v1/resumes/1/file").status_code == 401
     assert client.get("/api/v1/resumes/1/analyses").status_code == 401
+    assert client.patch(
+        "/api/v1/resumes/1/skills",
+        json={"technical_skills": ["Python"]},
+    ).status_code == 401
     assert client.put("/api/v1/resumes/1/primary").status_code == 401
     assert client.delete("/api/v1/resumes/1").status_code == 401
 
@@ -405,6 +409,26 @@ def test_analyze_resume_uses_mocked_gemini_response(
     ).json()["resumes"]
     assert listing[0]["latest_analysis"]["overall_score"] == 82
     assert listing[0]["latest_analysis"]["ats_compatibility"] == 78
+
+    skills_update = client.patch(
+        f"/api/v1/resumes/{resume_id}/skills",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"technical_skills": ["Python", "FastAPI"]},
+    )
+    assert skills_update.status_code == 200
+    assert skills_update.json()["analysis"]["technical_skills"] == [
+        "Python",
+        "FastAPI",
+    ]
+    history = client.get(
+        f"/api/v1/resumes/{resume_id}/analyses",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert history.status_code == 200
+    assert history.json()["analyses"][0]["analysis"]["technical_skills"] == [
+        "Python",
+        "FastAPI",
+    ]
     assert calls == [
         (
             "Senior Python engineer with project leadership experience.",

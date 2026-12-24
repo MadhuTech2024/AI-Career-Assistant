@@ -3,10 +3,13 @@ from types import SimpleNamespace
 
 import pymupdf
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.application_status import APPLICATION_STATUSES
+from app.main import app
+from app.models import ApplicationActivity
 from app.schemas.job_match import JobMatchAssessment
 
 
@@ -160,6 +163,59 @@ def test_job_search_filters_and_escapes_user_input(client: TestClient) -> None:
     assert response.json()["total"] == 1
     assert response.json()["jobs"][0]["title"] == "Senior Python Engineer"
     assert search_response.json()["total"] == 2
+
+
+def test_deleting_tracker_preserves_the_saved_job_and_can_be_recreated(
+    client: TestClient,
+) -> None:
+    token = register_and_login(client, "tracker-delete@example.com")
+    other_token = register_and_login(client, "tracker-delete-other@example.com")
+    headers = auth_headers(token)
+    job = create_job(client, token)
+    tracked = client.get("/api/v1/applications/", headers=headers).json()
+    application_id = tracked["applications"][0]["id"]
+    denied = client.delete(
+        f"/api/v1/applications/{application_id}",
+        headers=auth_headers(other_token),
+    )
+    assert denied.status_code == 404
+
+    deleted = client.delete(
+        f"/api/v1/applications/{application_id}",
+        headers=headers,
+    )
+
+    assert deleted.status_code == 200
+    assert "saved job was retained" in deleted.json()["message"]
+    assert client.get("/api/v1/applications/", headers=headers).json()["total"] == 0
+    with app.state.test_session_factory() as db:
+        assert (
+            db.scalar(
+                select(func.count(ApplicationActivity.id)).where(
+                    ApplicationActivity.application_id == application_id
+                )
+            )
+            == 0
+        )
+    saved = client.get("/api/v1/jobs/", headers=headers).json()
+    assert saved["total"] == 1
+    assert saved["jobs"][0]["id"] == job["id"]
+    assert saved["jobs"][0]["has_application"] is False
+    assert saved["jobs"][0]["application_status"] == "Saved"
+    discovery_saved = client.get("/api/v1/job-discovery/saved", headers=headers)
+    assert discovery_saved.status_code == 200
+    assert discovery_saved.json()["jobs"][0]["id"] == job["id"]
+    assert discovery_saved.json()["jobs"][0]["has_application"] is False
+
+    updated = client.patch(
+        f"/api/v1/jobs/{job['id']}/status",
+        headers=headers,
+        json={"status": "Applied"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["has_application"] is True
+    assert updated.json()["application_status"] == "Applied"
+    assert client.get("/api/v1/applications/", headers=headers).json()["total"] == 1
 
 
 def test_job_validation_rejects_empty_fields_and_non_http_url(

@@ -1,6 +1,13 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+TechnicalSkill = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+]
 
 
 class ResumeAnalysis(BaseModel):
@@ -41,6 +48,18 @@ class ResumeAnalysisResponse(BaseModel):
     analysis: ResumeAnalysis
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ResumeTechnicalSkillsUpdate(BaseModel):
+    technical_skills: list[TechnicalSkill] = Field(max_length=50)
+
+    @field_validator("technical_skills")
+    @classmethod
+    def skills_must_be_unique(cls, values: list[str]) -> list[str]:
+        normalized = [value.casefold() for value in values]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("Technical skills must be unique.")
+        return values
 
 
 class ResumeAnalysisHistoryItem(BaseModel):

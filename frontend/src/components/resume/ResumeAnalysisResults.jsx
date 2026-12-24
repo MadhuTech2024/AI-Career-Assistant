@@ -5,11 +5,14 @@ import {
   GraduationCap,
   Lightbulb,
   ListChecks,
+  Pencil,
   Printer,
+  Save,
   ShieldCheck,
   Sparkles,
   Target,
   Wrench,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -123,11 +126,122 @@ function SkillGroup({ title, items, tone }) {
   );
 }
 
+function TechnicalSkillGroup({ items, editable, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const skills = draft
+      .split(",")
+      .map((skill) => skill.trim())
+      .filter(Boolean);
+    if (skills.length > 50 || skills.some((skill) => skill.length > 80)) {
+      setError("Use at most 50 skills, with no skill longer than 80 characters.");
+      return;
+    }
+    if (new Set(skills.map((skill) => skill.toLocaleLowerCase())).size !== skills.length) {
+      setError("Remove duplicate skills before saving.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(skills);
+      setEditing(false);
+    } catch {
+      setError("Skills could not be saved. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-[11px] font-medium text-slate-400">
+          Technical skills
+        </h4>
+        {editable && !editing && (
+          <button
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/[0.07] px-2.5 text-[10px] text-slate-300 hover:bg-white/[0.04]"
+            onClick={() => {
+              setDraft((items || []).join(", "));
+              setError("");
+              setEditing(true);
+            }}
+            type="button"
+          >
+            <Pencil aria-hidden="true" size={12} />
+            Review skills
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <>
+          <label className="sr-only" htmlFor="technical-skill-draft">
+            Technical skills, separated by commas
+          </label>
+          <textarea
+            className="mt-3 min-h-24 w-full rounded-lg border border-white/[0.08] bg-[#0b0b12] px-3 py-2 text-xs leading-5 text-slate-200 outline-none focus:border-violet-400/50"
+            id="technical-skill-draft"
+            onChange={(event) => setDraft(event.target.value)}
+            value={draft}
+          />
+          <p className="mt-1 text-[10px] text-slate-500">
+            These reviewed skills are used for resume-based job matching.
+          </p>
+          {error && <p className="mt-2 text-[10px] text-rose-200" role="alert">{error}</p>}
+          <div className="mt-3 flex gap-2">
+            <button
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-violet-500 px-2.5 text-[10px] font-medium text-white disabled:opacity-50"
+              disabled={saving}
+              onClick={() => void save()}
+              type="button"
+            >
+              <Save aria-hidden="true" size={12} />
+              {saving ? "Saving…" : "Save skills"}
+            </button>
+            <button
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/[0.07] px-2.5 text-[10px] text-slate-300"
+              disabled={saving}
+              onClick={() => setEditing(false)}
+              type="button"
+            >
+              <X aria-hidden="true" size={12} />
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {Array.isArray(items) && items.length ? (
+            items.map((skill, index) => (
+              <span
+                className="rounded-lg border border-violet-300/10 bg-violet-400/[0.08] px-2.5 py-1.5 text-[11px] text-violet-200"
+                key={`${index}-${skill}`}
+              >
+                {skill}
+              </span>
+            ))
+          ) : (
+            <p className="text-[11px] text-slate-600">No items returned.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ResumeAnalysisResults({
   analysis,
   analysisDate,
   resumeFileName,
   reportRef,
+  canEditTechnicalSkills = false,
+  onSaveTechnicalSkills,
 }) {
   const [activeSection, setActiveSection] = useState("overview");
 
@@ -231,10 +345,10 @@ export default function ResumeAnalysisResults({
 
         <AnalysisSection id="skills" title="Skills analysis" icon={Wrench}>
           <div className="grid gap-3 md:grid-cols-2">
-            <SkillGroup
+            <TechnicalSkillGroup
               items={analysis.technical_skills}
-              title="Technical skills"
-              tone="border border-violet-300/10 bg-violet-400/[0.08] text-violet-200"
+              editable={canEditTechnicalSkills && Boolean(onSaveTechnicalSkills)}
+              onSave={onSaveTechnicalSkills}
             />
             <SkillGroup
               items={analysis.soft_skills}

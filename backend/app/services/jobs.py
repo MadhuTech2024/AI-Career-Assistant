@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
@@ -108,13 +108,18 @@ def list_saved_jobs(
     status: ApplicationStatus | None = None,
     limit: int | None = None,
     offset: int = 0,
-) -> tuple[list[tuple[Job, str]], int]:
+) -> tuple[list[tuple[Job, str | None]], int]:
     statement = (
         select(Job, Application.status)
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(
+            Application,
+            and_(
+                Application.job_id == Job.id,
+                Application.user_id == user_id,
+            ),
+        )
         .where(
             Job.user_id == user_id,
-            Application.user_id == user_id,
             Job.is_archived.is_(False),
         )
     )
@@ -145,10 +150,15 @@ def list_saved_jobs(
 
     count_statement = (
         select(func.count(Job.id))
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(
+            Application,
+            and_(
+                Application.job_id == Job.id,
+                Application.user_id == user_id,
+            ),
+        )
         .where(
             Job.user_id == user_id,
-            Application.user_id == user_id,
             Job.is_archived.is_(False),
             *filters,
         )
@@ -167,19 +177,66 @@ def get_saved_job(
     db: Session,
     user_id: int,
     job_id: int,
-) -> tuple[Job, Application]:
+) -> tuple[Job, Application | None]:
     result = db.execute(
         select(Job, Application)
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(
+            Application,
+            and_(
+                Application.job_id == Job.id,
+                Application.user_id == user_id,
+            ),
+        )
         .where(
             Job.id == job_id,
             Job.user_id == user_id,
-            Application.user_id == user_id,
         )
     ).first()
     if result is None:
         raise JobError(404, "job_not_found", "Job not found.")
     return result
+
+
+def _create_application_tracker(
+    db: Session,
+    user_id: int,
+    job: Job,
+) -> Application:
+    application = Application(user_id=user_id, job=job, status="Saved")
+    db.add(application)
+    try:
+        db.flush()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    db.add(
+        ApplicationActivity(
+            user_id=user_id,
+            application_id=application.id,
+            event_type="application_created",
+            description="Application tracker entry created for a saved job.",
+            event_metadata={"initial_status": "Saved"},
+        )
+    )
+    return application
+
+
+def ensure_application_tracker(
+    db: Session,
+    user_id: int,
+    job_id: int,
+) -> tuple[Job, Application]:
+    job, application = get_saved_job(db, user_id, job_id)
+    if application is not None:
+        return job, application
+    application = _create_application_tracker(db, user_id, job)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    db.refresh(application)
+    return job, application
 
 
 def delete_saved_job(db: Session, user_id: int, job_id: int) -> None:
@@ -200,20 +257,11 @@ def update_application_status(
     *,
     notes: str | None = None,
 ) -> Application:
-    application = db.scalar(
-        select(Application)
-        .join(Job, Job.id == Application.job_id)
-        .where(
-            Application.job_id == job_id,
-            Application.user_id == user_id,
-            Job.user_id == user_id,
-        )
-        .options(joinedload(Application.job))
-    )
-    if application is None:
-        raise JobError(404, "job_not_found", "Job not found.")
-    _record_status_transition(db, application, status, notes=notes)
+    job, application = get_saved_job(db, user_id, job_id)
     try:
+        if application is None:
+            application = _create_application_tracker(db, user_id, job)
+        _record_status_transition(db, application, status, notes=notes)
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -326,6 +374,24 @@ def _require_owned_application(
     return application
 
 
+def delete_application_tracker(
+    db: Session,
+    user_id: int,
+    application_id: int,
+) -> None:
+    application = _require_owned_application(db, user_id, application_id)
+    list(application.status_history)
+    list(application.interviews)
+    list(application.reminders)
+    list(application.activities)
+    db.delete(application)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
 def list_application_status_history(
     db: Session,
     user_id: int,
@@ -435,8 +501,10 @@ def update_saved_job_metadata(
     user_id: int,
     job_id: int,
     updates: dict[str, object],
-) -> tuple[Job, Application]:
+) -> tuple[Job, Application | None]:
     job, application = get_saved_job(db, user_id, job_id)
+    if application is None and "status" in updates:
+        application = _create_application_tracker(db, user_id, job)
     activity_time = datetime.now(UTC)
     archive_changed = False
     if "notes" in updates:
@@ -445,7 +513,7 @@ def update_saved_job_metadata(
             raise ValueError("Invalid job notes.")
         note_changed = job.notes != notes
         job.notes = notes
-        if note_changed and notes:
+        if note_changed and notes and application is not None:
             db.add(
                 ApplicationActivity(
                     user_id=user_id,
@@ -469,8 +537,9 @@ def update_saved_job_metadata(
         job.is_archived = archived
     if "status" in updates:
         application_status = updates["status"]
-        _record_status_transition(db, application, application_status)
-    if archive_changed:
+        if application is not None:
+            _record_status_transition(db, application, application_status)
+    if archive_changed and application is not None:
         event_type = (
             "application_archived" if job.is_archived else "application_restored"
         )
@@ -494,7 +563,8 @@ def update_saved_job_metadata(
         db.rollback()
         raise
     db.refresh(job)
-    db.refresh(application)
+    if application is not None:
+        db.refresh(application)
     return job, application
 
 

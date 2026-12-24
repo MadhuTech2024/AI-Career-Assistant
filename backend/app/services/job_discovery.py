@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Callable, cast
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.automation.job_normalizer import (
@@ -37,7 +37,11 @@ from app.schemas.job_discovery import (
     WorkMode,
 )
 from app.schemas.resume_analysis import ResumeAnalysis
-from app.services.jobs import create_saved_job, get_saved_job
+from app.services.jobs import (
+    create_saved_job,
+    ensure_application_tracker,
+    get_saved_job,
+)
 from app.services.resumes import get_latest_resume_analyses, get_primary_resume
 
 logger = logging.getLogger(__name__)
@@ -353,12 +357,12 @@ def _apply_resume_match(
             skill for key, skill in required.items() if key not in resume_skills
         ]
         coverage = len(job.matching_skills) / len(required) if required else 0
-        job.match_score = round(coverage * 70 + 15)
+        job.match_score = round(coverage * 100)
         if job.experience_level is None:
             job.experience_compatibility = "unknown"
         job.match_explanation = (
-            "Deterministic skill overlap; the remaining 30% experience dimension "
-            "is not scored because provider data does not establish experience compatibility."
+            "Deterministic required-skill overlap. Experience compatibility is not "
+            "scored because provider data does not establish resume experience."
         )
     return resume.id
 
@@ -660,7 +664,7 @@ def save_discovered_job(
         if payload.skills:
             existing.skills = payload.skills
         db.commit()
-        job, application = get_saved_job(db, user.id, existing.id)
+        job, application = ensure_application_tracker(db, user.id, existing.id)
         return job, application
 
     if not payload.description:
@@ -689,13 +693,18 @@ def list_discovery_saved_jobs(
     archived: bool = False,
     limit: int = 50,
     offset: int = 0,
-) -> tuple[list[tuple[Job, str]], int]:
+) -> tuple[list[tuple[Job, str | None]], int]:
     statement = (
         select(Job, Application.status)
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(
+            Application,
+            and_(
+                Application.job_id == Job.id,
+                Application.user_id == user_id,
+            ),
+        )
         .where(
             Job.user_id == user_id,
-            Application.user_id == user_id,
             Job.is_archived.is_(archived),
         )
     )
@@ -703,10 +712,15 @@ def list_discovery_saved_jobs(
 
     total = db.scalar(
         select(func.count(Job.id))
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(
+            Application,
+            and_(
+                Application.job_id == Job.id,
+                Application.user_id == user_id,
+            ),
+        )
         .where(
             Job.user_id == user_id,
-            Application.user_id == user_id,
             Job.is_archived.is_(archived),
         )
     ) or 0

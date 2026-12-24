@@ -26,6 +26,7 @@ import {
   getResumeFile,
   getResumes,
   setPrimaryResume,
+  updateResumeTechnicalSkills,
   uploadResume,
 } from "../services/resumeService.js";
 
@@ -151,6 +152,7 @@ export default function ResumeAnalyzerPage() {
   const [uploadNotice, setUploadNotice] = useState("");
   const [analysis, setAnalysis] = useState(null);
   const [analysisResumeId, setAnalysisResumeId] = useState(null);
+  const [analysisRecordId, setAnalysisRecordId] = useState(null);
   const [analysisFileName, setAnalysisFileName] = useState("");
   const [analysisDate, setAnalysisDate] = useState(null);
   const [analysisHistory, setAnalysisHistory] = useState([]);
@@ -211,6 +213,7 @@ export default function ResumeAnalyzerPage() {
   useEffect(() => {
     if (!selectedResumeId) {
       setAnalysisHistory([]);
+      setAnalysisRecordId(null);
       setHistoryError("");
       setCompareLeftId("");
       setCompareRightId("");
@@ -223,6 +226,7 @@ export default function ResumeAnalyzerPage() {
     getResumeAnalyses(selectedResumeId, { signal: controller.signal })
       .then((items) => {
         setAnalysisHistory(items);
+        setAnalysisRecordId(items[0]?.id ?? null);
         setCompareLeftId(items[1] ? String(items[1].id) : "");
         setCompareRightId(items[0] ? String(items[0].id) : "");
         if (items[0]) {
@@ -257,6 +261,7 @@ export default function ResumeAnalyzerPage() {
     setSelectedResumeId(null);
     setAnalysis(null);
     setAnalysisResumeId(null);
+    setAnalysisRecordId(null);
     setAnalysisFileName("");
     setAnalysisDate(null);
     setAnalysisHistory([]);
@@ -353,6 +358,7 @@ export default function ResumeAnalyzerPage() {
       setUploadVersionOfId(null);
       setAnalysis(null);
       setAnalysisResumeId(null);
+      setAnalysisRecordId(null);
       setAnalysisFileName("");
       setAnalysisDate(null);
       setAnalysisHistory([]);
@@ -389,6 +395,7 @@ export default function ResumeAnalyzerPage() {
       setSelectedResumeId(resume.id);
       setAnalysis(null);
       setAnalysisResumeId(null);
+      setAnalysisRecordId(null);
       setAnalysisFileName("");
       setAnalysisDate(null);
       setAnalysisHistory([]);
@@ -409,6 +416,7 @@ export default function ResumeAnalyzerPage() {
     setSelectedResumeId(resumeId);
     setAnalysis(null);
     setAnalysisResumeId(null);
+    setAnalysisRecordId(null);
     setAnalysisFileName("");
     setAnalysisDate(null);
     setAnalysisError("");
@@ -438,6 +446,7 @@ export default function ResumeAnalyzerPage() {
           (record) => record.resume_id === resumeId,
         );
         if (savedResult) {
+          setAnalysisRecordId(savedResult.id);
           setAnalysisDate(new Date(savedResult.created_at));
           setResumes((current) =>
             current.map((resume) =>
@@ -514,12 +523,31 @@ export default function ResumeAnalyzerPage() {
     if (!selectedResume) return;
     setAnalysis(record.analysis);
     setAnalysisResumeId(selectedResume.id);
+    setAnalysisRecordId(record.id);
     setAnalysisFileName(record.file_name);
     setAnalysisDate(new Date(record.created_at));
     setAnalysisError("");
     window.setTimeout(
       () => resultsRef.current?.scrollIntoView({ behavior: "smooth" }),
       0,
+    );
+  }
+
+  async function handleSaveTechnicalSkills(technicalSkills) {
+    if (!analysisResumeId || !analysisRecordId) {
+      throw new Error("The latest saved resume analysis is unavailable.");
+    }
+    const response = await updateResumeTechnicalSkills(
+      analysisResumeId,
+      technicalSkills,
+    );
+    setAnalysis(response.analysis);
+    setAnalysisHistory((current) =>
+      current.map((record) =>
+        record.id === analysisRecordId
+          ? { ...record, analysis: response.analysis }
+          : record,
+      ),
     );
   }
 
@@ -576,6 +604,7 @@ export default function ResumeAnalyzerPage() {
       await refreshResumes();
       setAnalysis(null);
       setAnalysisResumeId(null);
+      setAnalysisRecordId(null);
       setAnalysisFileName("");
       setAnalysisDate(null);
       setAnalysisError("");
@@ -1420,6 +1449,12 @@ export default function ResumeAnalyzerPage() {
         <ResumeAnalysisResults
           analysis={analysis}
           analysisDate={analysisDate}
+          canEditTechnicalSkills={
+            Boolean(analysisRecordId) &&
+            analysisRecordId === analysisHistory[0]?.id &&
+            analysisHistory[0]?.resume_id === selectedResume.id
+          }
+          onSaveTechnicalSkills={handleSaveTechnicalSkills}
           reportRef={resultsRef}
           resumeFileName={analysisFileName || selectedResume.file_name}
         />
