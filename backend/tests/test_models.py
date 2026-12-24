@@ -78,6 +78,10 @@ def test_model_relationships_and_constraints() -> None:
             "resume_analyses",
             "jobs",
             "applications",
+            "auth_rate_limit_windows",
+            "auth_sessions",
+            "password_reset_tokens",
+            "automation_runs",
             "gmail_oauth_states",
             "gmail_accounts",
             "application_status_history",
@@ -141,3 +145,12 @@ def test_settings_parse_postgresql_psycopg_connection_url() -> None:
     assert parsed_url.host == "db.example.neon.tech"
     assert parsed_url.database == "career"
     assert parsed_url.query["sslmode"] == "require"
+
+
+def test_settings_normalize_plain_postgresql_connection_url() -> None:
+    settings = Settings(
+        database_url="postgresql://user:pass@db.example/neondb",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+    )
+
+    assert make_url(settings.database_url).drivername == "postgresql+psycopg"

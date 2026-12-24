@@ -122,3 +122,39 @@ def test_gmail_status_isolated_to_authenticated_user(
         "email": None,
         "connected_at": None,
     }
+
+
+def test_gmail_account_disconnect_removes_only_owned_connection(
+    client: TestClient,
+) -> None:
+    owner_token = _register_and_login(
+        client,
+        "gmail-disconnect-owner@example.com",
+    )
+    owner_id = client.get(
+        "/api/v1/auth/me",
+        headers=_auth(owner_token),
+    ).json()["id"]
+    _create_gmail_account(client, owner_id)
+
+    response = client.delete(
+        "/api/v1/gmail/account",
+        headers=_auth(owner_token),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "disconnected": True}
+
+    status_response = client.get(
+        "/api/v1/gmail/status",
+        headers=_auth(owner_token),
+    )
+    assert status_response.json()["connected"] is False
+
+
+def test_gmail_account_disconnect_requires_authentication(
+    client: TestClient,
+) -> None:
+    response = client.delete("/api/v1/gmail/account")
+
+    assert response.status_code == 401

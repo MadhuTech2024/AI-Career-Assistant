@@ -31,6 +31,7 @@ from app.services.gmail_credentials import (
     GmailCredentialDecryptionError,
     GmailRefreshTokenRequiredError,
     GmailScopesInvalidError,
+    disconnect_gmail_account,
     upsert_gmail_credential,
 )
 from app.services.gmail_drafts import GmailDraftError, create_gmail_draft
@@ -64,6 +65,18 @@ def read_gmail_status(
         email=None,
         connected_at=account.connected_at,
     )
+
+
+@router.delete("/account")
+def disconnect_gmail(
+    user: AuthenticatedUser,
+    db: DatabaseSession,
+) -> dict[str, object]:
+    disconnected = disconnect_gmail_account(db, user.id)
+    return {
+        "success": True,
+        "disconnected": disconnected,
+    }
 
 
 @router.post("/drafts", response_model=GmailDraftResponse)

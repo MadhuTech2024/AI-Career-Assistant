@@ -73,6 +73,7 @@ def test_interview_creation_validation_and_activity(client: TestClient) -> None:
     token = register_and_login(client, "interview-create@example.com")
     application = create_application(client, token, "create")
 
+    client.cookies.clear()
     assert client.post(
         "/api/v1/interviews/",
         json=schedule_payload(application["id"]),

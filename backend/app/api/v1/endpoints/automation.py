@@ -26,9 +26,13 @@ DatabaseSession = Annotated[Session, Depends(get_db)]
 AuthenticatedUser = Annotated[User, Depends(get_current_user)]
 
 
-def _read_owned_run(user_id: int, automation_id: UUID) -> AutomationRunResponse:
+def _read_owned_run(
+    db: Session,
+    user_id: int,
+    automation_id: UUID,
+) -> AutomationRunResponse:
     try:
-        return automation_history.get(user_id, automation_id)
+        return automation_history.get(user_id, automation_id, db=db)
     except AutomationNotFoundError as exc:
         raise HTTPException(
             status_code=404,
@@ -69,8 +73,9 @@ def run_job_discovery(
 def read_automation_status(
     automation_id: UUID,
     user: AuthenticatedUser,
+    db: DatabaseSession,
 ) -> AutomationSummary:
-    run = _read_owned_run(user.id, automation_id)
+    run = _read_owned_run(db, user.id, automation_id)
     return AutomationSummary.model_validate(
         run.model_dump(exclude={"results"})
     )
@@ -79,12 +84,13 @@ def read_automation_status(
 @router.get("/history", response_model=AutomationHistoryResponse)
 def read_automation_history(
     user: AuthenticatedUser,
+    db: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> AutomationHistoryResponse:
-    history = automation_history.history(user.id)[:limit]
+    history = automation_history.history(user.id, db=db, limit=limit)
     return AutomationHistoryResponse(
         automations=history,
-        total=len(history),
+        total=automation_history.count(user.id, db=db),
     )
 
 
@@ -92,5 +98,6 @@ def read_automation_history(
 def read_automation_results(
     automation_id: UUID,
     user: AuthenticatedUser,
+    db: DatabaseSession,
 ) -> AutomationRunResponse:
-    return _read_owned_run(user.id, automation_id)
+    return _read_owned_run(db, user.id, automation_id)

@@ -20,7 +20,7 @@ from app.automation.job_discovery import (
 from app.automation.job_filters import filter_job
 from app.automation.job_normalizer import normalize_job
 from app.core.config import Settings
-from app.models import Job, User
+from app.models import AutomationRun, Job, User
 from app.schemas.automation import (
     AutomationJobResult,
     AutomationRunResponse,
@@ -55,6 +55,7 @@ class AutomationHistoryStore:
         user_id: int,
         response: AutomationRunResponse,
         settings: Settings,
+        db: Session | None = None,
     ) -> None:
         now = datetime.now(UTC)
         record = _StoredAutomation(
@@ -69,9 +70,65 @@ class AutomationHistoryStore:
             self._records.move_to_end(response.automation_id)
             while len(self._records) > settings.automation_history_max_entries:
                 self._records.popitem(last=False)
+        if db is not None:
+            record = db.scalar(
+                select(AutomationRun).where(
+                    AutomationRun.automation_id == str(response.automation_id)
+                )
+            )
+            payload = {
+                "status": response.status,
+                "discovered_count": response.discovered_count,
+                "filtered_count": response.filtered_count,
+                "saved_count": response.saved_count,
+                "duplicate_count": response.duplicate_count,
+                "save_failed_count": response.save_failed_count,
+                "sources": [source.model_dump(mode="json") for source in response.sources],
+                "results": [result.model_dump(mode="json") for result in response.results],
+                "started_at": response.started_at,
+                "completed_at": response.completed_at,
+            }
+            if record is None:
+                db.add(AutomationRun(
+                    automation_id=str(response.automation_id),
+                    user_id=user_id,
+                    automation_type="job_discovery",
+                    **payload,
+                ))
+            else:
+                for field, value in payload.items():
+                    setattr(record, field, value)
+            db.commit()
 
-    def get(self, user_id: int, automation_id: UUID) -> AutomationRunResponse:
+    def get(
+        self,
+        user_id: int,
+        automation_id: UUID,
+        db: Session | None = None,
+    ) -> AutomationRunResponse:
         now = datetime.now(UTC)
+        if db is not None:
+            record = db.scalar(
+                select(AutomationRun).where(
+                    AutomationRun.user_id == user_id,
+                    AutomationRun.automation_id == str(automation_id),
+                )
+            )
+            if record is None:
+                raise AutomationNotFoundError
+            return AutomationRunResponse(
+                automation_id=UUID(record.automation_id),
+                status=record.status,
+                discovered_count=record.discovered_count,
+                filtered_count=record.filtered_count,
+                saved_count=record.saved_count,
+                duplicate_count=record.duplicate_count,
+                save_failed_count=record.save_failed_count,
+                sources=[AutomationSourceResult.model_validate(source) for source in (record.sources or [])],
+                started_at=record.started_at,
+                completed_at=record.completed_at or record.started_at,
+                results=[AutomationJobResult.model_validate(result) for result in (record.results or [])],
+            )
         with self._lock:
             self._remove_expired(now)
             record = self._records.get(automation_id)
@@ -79,8 +136,40 @@ class AutomationHistoryStore:
                 raise AutomationNotFoundError
             return record.response
 
-    def history(self, user_id: int) -> list[AutomationSummary]:
+    def history(
+        self,
+        user_id: int,
+        db: Session | None = None,
+        limit: int | None = None,
+    ) -> list[AutomationSummary]:
         now = datetime.now(UTC)
+        if db is not None:
+            statement = (
+                select(AutomationRun)
+                .where(AutomationRun.user_id == user_id)
+                .order_by(AutomationRun.started_at.desc(), AutomationRun.id.desc())
+            )
+            if limit is not None:
+                statement = statement.limit(limit)
+            records = list(db.scalars(statement))
+            return [
+                AutomationSummary(
+                    automation_id=UUID(record.automation_id),
+                    status=record.status,
+                    discovered_count=record.discovered_count,
+                    filtered_count=record.filtered_count,
+                    saved_count=record.saved_count,
+                    duplicate_count=record.duplicate_count,
+                    save_failed_count=record.save_failed_count,
+                    sources=[
+                        AutomationSourceResult.model_validate(source)
+                        for source in (record.sources or [])
+                    ],
+                    started_at=record.started_at,
+                    completed_at=record.completed_at or record.started_at,
+                )
+                for record in records
+            ]
         with self._lock:
             self._remove_expired(now)
             return [
@@ -90,6 +179,21 @@ class AutomationHistoryStore:
                 for record in reversed(self._records.values())
                 if record.user_id == user_id
             ]
+
+    def count(self, user_id: int, db: Session | None = None) -> int:
+        if db is not None:
+            from sqlalchemy import func
+            return int(db.scalar(
+                select(func.count(AutomationRun.id)).where(
+                    AutomationRun.user_id == user_id
+                )
+            ) or 0)
+        with self._lock:
+            return sum(
+                1
+                for record in self._records.values()
+                if record.user_id == user_id
+            )
 
     def _remove_expired(self, now: datetime) -> None:
         expired = [
@@ -246,6 +350,7 @@ def discover_jobs(
             results=[],
         ),
         settings,
+        db=db,
     )
 
     try:
@@ -271,7 +376,7 @@ def discover_jobs(
             started_at=started_at,
             results=[],
         )
-        history_store.put(user_id, final, settings)
+        history_store.put(user_id, final, settings, db=db)
         return final
 
     if not sources:
@@ -294,7 +399,7 @@ def discover_jobs(
             started_at=started_at,
             results=[],
         )
-        history_store.put(user_id, final, settings)
+        history_store.put(user_id, final, settings, db=db)
         return final
 
     if criteria.resume_id is not None:
@@ -340,7 +445,7 @@ def discover_jobs(
                 started_at=started_at,
                 results=[],
             )
-            history_store.put(user_id, failed, settings)
+            history_store.put(user_id, failed, settings, db=db)
             if service_error is exc:
                 raise
             raise service_error from exc
@@ -529,5 +634,5 @@ def discover_jobs(
         started_at=started_at,
         results=results,
     )
-    history_store.put(user_id, final, settings)
+    history_store.put(user_id, final, settings, db=db)
     return final

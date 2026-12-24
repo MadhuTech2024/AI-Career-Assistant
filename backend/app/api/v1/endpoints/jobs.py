@@ -100,6 +100,8 @@ def read_jobs(
         ApplicationStatus | None,
         Query(alias="status"),
     ] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> JobListResponse:
     jobs, total = list_saved_jobs(
         db,
@@ -110,6 +112,8 @@ def read_jobs(
         location=location,
         keywords=keywords,
         status=application_status,
+        limit=limit,
+        offset=offset,
     )
     return JobListResponse(
         jobs=[_job_response(job, job_status) for job, job_status in jobs],

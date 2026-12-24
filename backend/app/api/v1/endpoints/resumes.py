@@ -216,6 +216,7 @@ def mark_primary_resume(
     )
 
 
+
 @router.get("/{resume_id}/file", response_class=Response)
 def read_resume_file(
     resume_id: int,
@@ -224,25 +225,17 @@ def read_resume_file(
     download: Annotated[bool, Query()] = False,
 ) -> Response:
     try:
-        resume, path = get_user_resume_file(
+        resume, data = get_user_resume_file(
             db,
             user.id,
             resume_id,
             get_settings(),
         )
-        data = path.read_bytes()
     except ResumeUploadError as exc:
         _raise_upload_error(exc)
-    except OSError:
-        _raise_upload_error(
-            ResumeUploadError(
-                404,
-                "resume_file_unavailable",
-                "The resume file is unavailable.",
-            )
-        )
 
     disposition = "attachment" if download else "inline"
+
     return Response(
         content=data,
         media_type="application/pdf",
@@ -254,7 +247,6 @@ def read_resume_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
-
 
 @router.get(
     "/{resume_id}/analyses",

@@ -7,10 +7,15 @@ import LoginPage from "../pages/LoginPage.jsx";
 import ProfilePage from "../pages/ProfilePage.jsx";
 import ResumeAnalyzerPage from "../pages/ResumeAnalyzerPage.jsx";
 import SignupPage from "../pages/SignupPage.jsx";
+import NotFoundPage from "../pages/NotFoundPage.jsx";
+import ForgotPasswordPage from "../pages/ForgotPasswordPage.jsx";
+import ResetPasswordPage from "../pages/ResetPasswordPage.jsx";
 
 const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
   { path: "/signup", element: <SignupPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/reset-password", element: <ResetPasswordPage /> },
   {
     path: "/",
     element: (
@@ -87,6 +92,7 @@ const router = createBrowserRouter([
       { path: "profile", element: <ProfilePage /> },
     ],
   },
+  { path: "*", element: <NotFoundPage /> },
 ]);
 
 export default router;

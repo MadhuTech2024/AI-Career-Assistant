@@ -22,6 +22,15 @@ def test_health_endpoint(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_security_headers_are_applied(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
 def test_versioned_api_test_endpoint(client: TestClient) -> None:
     response = client.get("/api/v1/test")
 
@@ -30,6 +39,17 @@ def test_versioned_api_test_endpoint(client: TestClient) -> None:
         "status": "ok",
         "message": "API is working.",
     }
+
+
+def test_request_body_limit_rejects_oversized_body(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        content=b"x" * (6 * 1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "request_too_large"
 
 
 def test_cors_allows_vite_frontend(client: TestClient) -> None:

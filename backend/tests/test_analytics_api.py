@@ -266,6 +266,7 @@ def test_analytics_empty_account_zero_denominators_and_validation(
     client: TestClient,
 ) -> None:
     token = register_and_login(client, "analytics-empty@example.com")
+    client.cookies.clear()
     assert client.get("/api/v1/analytics/summary").status_code == 401
     response = client.get("/api/v1/analytics/summary", headers=auth(token))
     assert response.status_code == 200, response.text

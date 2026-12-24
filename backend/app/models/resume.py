@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     String,
     UniqueConstraint,
     func,
@@ -50,6 +51,7 @@ class Resume(Base):
     )
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    file_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     file_size_bytes: Mapped[int | None] = mapped_column(Integer)
     version_group_id: Mapped[str] = mapped_column(
         String(36),

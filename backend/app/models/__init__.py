@@ -1,6 +1,10 @@
 from app.models.application import Application
 from app.models.application_activity import ApplicationActivity
 from app.models.application_status_history import ApplicationStatusHistory
+from app.models.auth_rate_limit import AuthRateLimit
+from app.models.auth_session import AuthSession
+from app.models.password_reset_token import PasswordResetToken
+from app.models.automation_run import AutomationRun
 from app.models.gmail_account import GmailAccount
 from app.models.gmail_oauth_state import GmailOAuthState
 from app.models.interview import Interview
@@ -13,6 +17,10 @@ __all__ = [
     "Application",
     "ApplicationActivity",
     "ApplicationStatusHistory",
+    "AuthRateLimit",
+    "AuthSession",
+    "PasswordResetToken",
+    "AutomationRun",
     "GmailAccount",
     "GmailOAuthState",
     "Interview",

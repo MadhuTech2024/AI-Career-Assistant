@@ -89,13 +89,59 @@ Successful response:
 
 The backend needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, the existing Gmail token-encryption configuration, and the Gmail compose scope granted during OAuth. To connect Gmail, configure the OAuth callback/return URLs and `GMAIL_OAUTH_PKCE_SECRET` as described in `backend/.env.example`. Refresh tokens and access tokens are never returned to the frontend.
 
+An authenticated Gmail connection can be removed with `DELETE /api/v1/gmail/account`. This deletes the stored Gmail account and encrypted refresh token for the signed-in user; it does not send email.
+
+## Secure authentication
+
+The browser session uses short-lived `HttpOnly` access and refresh cookies plus a readable CSRF token cookie. Refresh requests require the matching `X-CSRF-Token` header. Refresh tokens are stored only as SHA-256 hashes and are rotated after use; reuse revokes the affected session chain.
+
+Registration creates the account but does not sign the user in. After a successful response, the signup page displays confirmation and redirects to `/login` with the registered email prefilled.
+
+Cross-origin frontend/backend deployments should use:
+
+- `COOKIE_SECURE=true`
+- `COOKIE_SAMESITE=none`
+- explicit frontend origin values in `CORS_ORIGINS`
+- `VITE_API_BASE_URL` set to the deployed backend `/api/v1` URL
+
+Bearer access tokens remain supported for API clients and existing integrations. Password reset is a secure, single-use, hashed-token workflow. Email delivery is not implemented because no email provider is configured; the forgot-password endpoint intentionally returns an account-enumeration-safe response.
+
+## Automation history
+
+Job-discovery automation runs are persisted in PostgreSQL with user ownership, status, counts, timestamps, source summaries, and result summaries. The in-memory store remains a test fallback only.
+
+## Disposable PostgreSQL verification
+
+Docker is optional. If Docker Desktop or an isolated PostgreSQL instance is available, use a dedicated database URL and run `alembic upgrade head`, migration schema checks, and representative legacy-record tests. Never point disposable test configuration at production Neon.
+
+### Resolving the live registration 503
+
+The live database must be at the same Alembic head as the application: `d9e1f2a3b4c5`.
+
+Before applying migrations, take a Neon backup and obtain explicit approval. Review the historical `a388717434a3` migration for legacy job ownership first. Do not run `alembic upgrade head` against Neon automatically.
+
+The historical `a388717434a3` migration adds non-null `jobs.user_id` without an ownership backfill. Disposable PostgreSQL verification confirmed that upgrading a database containing legacy jobs fails with `NotNullViolation`. Do not rewrite this migration. Before deployment to a database that may contain legacy jobs, reconcile or explicitly assign ownership for every legacy row or stop the migration at a reviewed precondition. Never delete legacy jobs solely to make the migration pass.
+
+Password-reset delivery supports a disabled provider by default. To enable SMTP delivery, configure `PASSWORD_RESET_EMAIL_MODE=smtp`, `PASSWORD_RESET_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS`. Reset tokens are never included in API responses or logs. If delivery fails, the API returns the same enumeration-safe response and does not claim that email was delivered.
+
+### Deployment cookie settings
+
+- Development: `COOKIE_SECURE=false`, `COOKIE_SAMESITE=lax`.
+- Cross-origin production frontend/backend: `COOKIE_SECURE=true`, `COOKIE_SAMESITE=none`, and explicit HTTPS origins in `CORS_ORIGINS`.
+- Never set `SameSite=None` without `Secure`.
+- Configure `VITE_API_BASE_URL` as the deployed backend `/api/v1` URL; production builds reject missing or localhost URLs.
+
+## Browser testing
+
+From `frontend/`, run component tests with `npm test`, the production build with `npm run build`, and Chromium journeys with `npm run test:e2e`.
+
 ## Frontend development
 
 The React/Vite frontend includes a responsive dashboard and authenticated resume, job, application, recommendation, cover-letter/Gmail-draft, and AI career-assistant workflows. These screens reuse the shared API client and existing session.
 
 The authenticated dashboard loads user-scoped counts, recent resume/application activity, application status totals, and primary/latest resume metadata from `GET /api/v1/dashboard/summary`. It also displays a saved analysis summary when one exists. Opening the dashboard does not generate AI results: resume analysis is on demand, and the recommendations preview runs the existing Gemini-backed recommendation request only when the user asks to load it.
 
-The shared Axios client reads the JWT from `localStorage` key `access_token` and sends it as a Bearer token. Sign in at `/login` or create an account at `/signup`; protected routes restore the profile from `/api/v1/auth/me` before rendering. An unauthorized response clears the session. Passwords are sent only to the backend and are never stored in browser storage. Do not place API keys or Gmail credentials in frontend storage.
+The shared Axios client sends authentication requests with `withCredentials`; during local development, Vite proxies `/api` to `http://127.0.0.1:8000` so the browser and API share an origin and session cookies work whether the UI is opened on `localhost` or `127.0.0.1`. Override the proxy target with `API_PROXY_TARGET` when needed. Production deployments must set `VITE_API_BASE_URL` to the HTTPS API base URL and configure cross-origin cookies/CORS appropriately. Access and refresh tokens remain in `HttpOnly` cookies and are not stored in local storage. Sign in at `/login` or create an account at `/signup`; protected routes restore the profile from `/api/v1/auth/me` before rendering and refresh an expired access session when possible. Passwords are sent only to the backend and are never stored in browser storage. Do not place API keys or Gmail credentials in frontend storage.
 
 On the Cover Letters page, select an uploaded resume and saved job to generate a letter, edit it, and optionally create a Gmail draft. The draft uses the edited recipient, subject, and body and is never sent automatically. Gmail OAuth is started using the backend-provided authorization URL; the shared layout handles the fixed frontend callback query and refreshes Gmail status.
 
@@ -153,9 +199,11 @@ Available endpoints are `GET /`, `GET /health`, `GET /api/v1/test`, and `GET /ap
 
 The API provides:
 
-- `POST /api/v1/auth/register` — create an account with a valid email and a password of at least 12 characters (bcrypt supports up to 72 UTF-8 bytes).
-- `POST /api/v1/auth/login` — verify credentials and return a short-lived bearer access token.
-- `GET /api/v1/auth/me` — return the authenticated user's profile; send `Authorization: Bearer <access_token>`.
+- `POST /api/v1/auth/register` — create an account with a valid email and a password of at least 12 characters (bcrypt supports up to 72 UTF-8 bytes); it does not create an authenticated session.
+- `POST /api/v1/auth/login` — verify credentials and set short-lived access and refresh cookies; a bearer token remains in the response for API clients.
+- `POST /api/v1/auth/refresh` — rotate the refresh session; include the CSRF cookie value in `X-CSRF-Token`.
+- `POST /api/v1/auth/logout` — revoke the refresh session and clear session cookies; include the CSRF header.
+- `GET /api/v1/auth/me` — return the authenticated user's profile using the session cookie or an API client's `Authorization: Bearer <access_token>` header.
 
 Configure `JWT_SECRET` as a private random value of at least 32 characters, `JWT_ALGORITHM` as `HS256`, and `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` as a positive integer in `backend/.env` or the deployment environment. Never commit the real `.env` file or put the signing secret in frontend variables. Registration and login normalize email addresses to lowercase, and passwords are stored only as bcrypt hashes.
 
@@ -163,7 +211,11 @@ Configure `JWT_SECRET` as a private random value of at least 32 characters, `JWT
 
 Authenticated users can upload PDFs at `POST /api/v1/resumes/upload`, list their own uploads at `GET /api/v1/resumes/`, read their extracted text at `GET /api/v1/resumes/{resume_id}`, set a primary resume with `PUT /api/v1/resumes/{resume_id}/primary`, and delete their own resumes at `DELETE /api/v1/resumes/{resume_id}`. Download or preview a PDF with the authenticated `GET /api/v1/resumes/{resume_id}/file` endpoint; add `?download=true` to request an attachment. Attach the bearer token in the `Authorization` header and send uploads as multipart form data in the `file` field.
 
-Uploads require the `.pdf` extension, `application/pdf` media type, and PDF file signature. The default maximum is 5 MiB; configure `MAX_RESUME_UPLOAD_SIZE_BYTES` and `RESUME_UPLOAD_DIR` through the environment. Files are stored under the backend uploads directory with generated UUID names; the original upload name is metadata only and is never used to construct a path. API responses omit stored filesystem paths. PyMuPDF extracts selectable text from all pages. Empty, scanned-image, or otherwise textless PDFs report `no_extractable_text`; OCR is not supported. Encrypted or corrupted PDFs are rejected. Local filesystem storage is intended for development and requires persistent storage if used in a deployed environment.
+Uploads require the `.pdf` extension, `application/pdf` media type, and PDF file signature. The default maximum is 5 MiB; configure `MAX_RESUME_UPLOAD_SIZE_BYTES` through the environment. Newly uploaded resumes are stored in PostgreSQL as `Resume.file_data` using `LargeBinary`/BYTEA, and the database record keeps the original filename, file size, version metadata, and ownership data. The legacy `file_path` column remains for compatibility and is not used as the active storage location for new uploads. API responses omit stored filesystem paths. PyMuPDF extracts selectable text from all pages. Empty, scanned-image, or otherwise textless PDFs report `no_extractable_text`; OCR is not supported. Encrypted or corrupted PDFs are rejected.
+
+### Resume storage migration and legacy compatibility
+
+The active resume storage path is PostgreSQL BYTEA. New uploads save the raw PDF bytes in `Resume.file_data` and set `file_size_bytes` from the actual byte length. Legacy local-file storage and the optional Cloudflare R2 migration helper remain available only as compatibility tooling during the migration period; they must not be used to overwrite production records automatically. For any one-time migration from local files, the helper in `app/services/file_storage.py` requires explicit R2 configuration and `allow_production=True`, never deletes local originals, keeps the existing database `file_path` values unchanged, verifies size and SHA-256 before replacing or skipping remote objects, and reports missing, skipped, failed, and checksum-mismatch cases clearly.
 
 An authenticated user can explicitly request AI analysis with `POST /api/v1/resumes/{resume_id}/analyze`. Successful, schema-validated results are appended to `resume_analyses`; failures do not create history records. Fetch dated history for a resume and all its versions with `GET /api/v1/resumes/{resume_id}/analyses`. The existing structured analysis schema and Gemini client are reused. Resume text is sent to Gemini only for this explicit request; embedded resume instructions are treated as untrusted content. Configure the API key privately in `backend/.env` or the deployment environment. Tests mock Gemini and do not consume API quota.
 

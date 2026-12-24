@@ -25,6 +25,7 @@ from app.schemas.reminders import (
 )
 from app.services.jobs import (
     JobError,
+    count_applications,
     list_application_activity,
     list_application_status_history,
     list_applications,
@@ -49,11 +50,19 @@ def read_applications(
         ApplicationStatus | None,
         Query(alias="status"),
     ] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApplicationListResponse:
-    applications = list_applications(db, user.id, application_status)
+    applications = list_applications(
+        db,
+        user.id,
+        application_status,
+        limit=limit,
+        offset=offset,
+    )
     return ApplicationListResponse(
         applications=applications,
-        total=len(applications),
+        total=count_applications(db, user.id, application_status),
     )
 
 

@@ -5,8 +5,18 @@ import { useAuth } from "../context/AuthContext.jsx";
 
 function loginError(error) {
   const status = error?.response?.status;
+  if (error?.code === "AUTH_SESSION_RESTORE_FAILED") {
+    if (status === 401) {
+      return "Your credentials were accepted, but the browser session could not be verified. Check that cookies are enabled and the frontend/API cookie settings are compatible.";
+    }
+    if (status >= 500) {
+      return "Your credentials were accepted, but your profile could not be loaded. Please try again.";
+    }
+    return "Your credentials were accepted, but sign-in could not be completed. Please try again.";
+  }
   if (status === 401) return "The email or password is incorrect.";
   if (status === 422) return "Enter a valid email address and password.";
+  if (status === 429) return "Too many sign-in attempts. Please wait and try again.";
   if (status >= 500) return "Sign-in is temporarily unavailable. Please try again.";
   if (error?.response) return "We couldn’t sign you in. Please check your details.";
   return "Could not reach the server. Check your connection and try again.";
@@ -24,7 +34,9 @@ export default function LoginPage() {
   const { isAuthenticated, loading, login } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() =>
+    typeof location.state?.email === "string" ? location.state.email : "",
+  );
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -93,6 +105,15 @@ export default function LoginPage() {
             <p className="mt-2 text-sm leading-6 text-slate-400">
               Continue building your next career opportunity.
             </p>
+          </div>
+
+          <div className="mt-3 text-right">
+            <Link
+              className="text-xs font-medium text-violet-300 hover:text-violet-200"
+              to="/forgot-password"
+            >
+              Forgot password?
+            </Link>
           </div>
 
           {successMessage && (

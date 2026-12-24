@@ -389,6 +389,7 @@ def list_applications(
     user_id: int,
     status: ApplicationStatus | None = None,
     limit: int | None = None,
+    offset: int = 0,
 ) -> list[Application]:
     statement = (
         select(Application)
@@ -405,7 +406,28 @@ def list_applications(
         statement = statement.where(Application.status == status)
     if limit is not None:
         statement = statement.limit(limit)
+    if offset:
+        statement = statement.offset(offset)
     return list(db.scalars(statement).unique())
+
+
+def count_applications(
+    db: Session,
+    user_id: int,
+    status: ApplicationStatus | None = None,
+) -> int:
+    statement = (
+        select(func.count(Application.id))
+        .join(Job, Job.id == Application.job_id)
+        .where(Application.user_id == user_id)
+        .where(
+            Job.user_id == user_id,
+            Job.is_archived.is_(False),
+        )
+    )
+    if status:
+        statement = statement.where(Application.status == status)
+    return int(db.scalar(statement) or 0)
 
 
 def update_saved_job_metadata(

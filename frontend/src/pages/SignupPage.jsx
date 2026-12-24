@@ -1,5 +1,5 @@
 import { Eye, EyeOff, LockKeyhole, Mail, Sparkles, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
@@ -34,8 +34,20 @@ export default function SignupPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const submissionInProgressRef = useRef(false);
+  const redirectTimerRef = useRef(null);
 
   const requestedPath = getSafeReturnPath(location.state?.from);
+
+  useEffect(
+    () => () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    },
+    [],
+  );
 
   if (!loading && isAuthenticated) {
     return <Navigate replace to={requestedPath || "/dashboard"} />;
@@ -43,7 +55,9 @@ export default function SignupPage() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (submissionInProgressRef.current) return;
     setErrorMessage("");
+    setSuccessMessage("");
 
     const name = fullName.trim();
     const normalizedEmail = email.trim();
@@ -77,23 +91,27 @@ export default function SignupPage() {
       return;
     }
 
+    submissionInProgressRef.current = true;
     setSubmitting(true);
+    let registrationSucceeded = false;
     try {
-      const result = await register(name, normalizedEmail, password);
-      if (result.authenticated) {
-        navigate(requestedPath, { replace: true });
-      } else {
+      await register(name, normalizedEmail, password);
+      registrationSucceeded = true;
+      setSuccessMessage("Your account was created. Redirecting to sign in…");
+      redirectTimerRef.current = window.setTimeout(() => {
         navigate("/login", {
           replace: true,
           state: {
             from: location.state?.from ? requestedPath : undefined,
             message: "Your account was created. Sign in to continue.",
+            email: normalizedEmail,
           },
         });
-      }
+      }, 1000);
     } catch (error) {
       setErrorMessage(signupError(error));
     } finally {
+      if (!registrationSucceeded) submissionInProgressRef.current = false;
       setSubmitting(false);
     }
   }
@@ -138,6 +156,14 @@ export default function SignupPage() {
               role="alert"
             >
               {errorMessage}
+            </p>
+          )}
+          {successMessage && (
+            <p
+              className="mb-4 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.05] px-3 py-2 text-xs text-emerald-200"
+              role="status"
+            >
+              {successMessage}
             </p>
           )}
 
@@ -210,7 +236,7 @@ export default function SignupPage() {
 
             <button
               className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-55"
-              disabled={submitting || loading}
+              disabled={submitting || loading || Boolean(successMessage)}
               type="submit"
             >
               {submitting ? "Creating account…" : "Create account"}

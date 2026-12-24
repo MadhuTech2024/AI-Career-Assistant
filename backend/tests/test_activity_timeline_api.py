@@ -275,6 +275,7 @@ def test_timeline_authentication_ownership_and_archived_history(
     other = register_and_login(client, "timeline-other@example.com")
     application = create_application(client, owner, "private")
     url = f"/api/v1/applications/{application['id']}/activity"
+    client.cookies.clear()
     assert client.get(url).status_code == 401
     assert client.get(url, headers=auth(other)).status_code == 404
     assert client.get(

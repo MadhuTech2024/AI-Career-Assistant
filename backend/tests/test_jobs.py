@@ -85,6 +85,7 @@ def test_job_crud_is_authenticated_and_user_scoped(client: TestClient) -> None:
     job_id = job["id"]
 
     assert job["application_status"] == "Saved"
+    client.cookies.clear()
     assert client.get("/api/v1/jobs/").status_code == 401
     assert client.post("/api/v1/jobs/", json={}).status_code == 401
 
@@ -323,6 +324,7 @@ def test_application_creation_status_history_activity_and_applied_at(
         headers=auth_headers(token),
     ).json()["applications"][0]["id"]
 
+    client.cookies.clear()
     assert client.get(
         f"/api/v1/applications/{application_id}/activity"
     ).status_code == 401

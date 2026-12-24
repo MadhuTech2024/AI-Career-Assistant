@@ -16,3 +16,5 @@ google-api-python-client>=2.150,<3.0
 cryptography>=44,<51
 langgraph>=0.2,<2.0
 playwright>=1.64,<2.0
+
+boto3>=1.35,<2.0

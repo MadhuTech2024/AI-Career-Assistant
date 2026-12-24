@@ -22,11 +22,106 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+class RequestBodyLimitMiddleware:
+    def __init__(self, app, max_bytes: int):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_length = scope.get("headers", [])
+        parsed_length = None
+        for name, value in content_length:
+            if name.lower() == b"content-length":
+                try:
+                    parsed_length = int(value.decode("latin-1"))
+                except (UnicodeDecodeError, ValueError):
+                    parsed_length = None
+                break
+        if parsed_length is not None and parsed_length > self.max_bytes:
+            await self._send_too_large(scope, receive, send)
+            return
+
+        body_chunks = []
+        body_size = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            chunk = message.get("body", b"")
+            body_size += len(chunk)
+            if body_size > self.max_bytes:
+                await self._send_too_large(scope, receive, send)
+                return
+            body_chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+
+        replayed = False
+
+        async def replay_receive():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {
+                    "type": "http.request",
+                    "body": b"".join(body_chunks),
+                    "more_body": False,
+                }
+            return {"type": "http.disconnect"}
+
+        await self.app(scope, replay_receive, send)
+
+    async def _send_too_large(self, scope, receive, send):
+        response = JSONResponse(
+            status_code=413,
+            content={
+                "error": {
+                    "code": "request_too_large",
+                    "message": "The request body exceeds the configured size limit.",
+                }
+            },
+        )
+        await response(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         description="Backend API for the AI Career Assistant.",
+    )
+    @application.middleware("http")
+    async def add_security_headers(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=()",
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; connect-src 'self' https:; img-src 'self' data: https:; "
+            "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; "
+            "form-action 'self'",
+        )
+        if settings.environment.lower() == "production":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        return response
+    application.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_bytes=settings.max_request_body_bytes,
     )
     application.add_middleware(
         CORSMiddleware,

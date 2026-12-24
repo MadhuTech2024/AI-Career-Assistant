@@ -69,6 +69,7 @@ def test_reminder_create_validation_and_application_ownership(
     other = register_and_login(client, "reminder-other@example.com")
     application = create_application(client, owner, "owned")
 
+    client.cookies.clear()
     assert client.post("/api/v1/reminders/", json=reminder_payload()).status_code == 401
     created = client.post(
         "/api/v1/reminders/",

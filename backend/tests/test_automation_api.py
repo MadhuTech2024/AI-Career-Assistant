@@ -75,6 +75,7 @@ def test_automation_api_auth_validation_and_request_scoped_history(
         "max_results": 10,
     }
 
+    client.cookies.clear()
     assert client.post("/api/v1/automation/discover", json=payload).status_code == 401
     invalid = client.post(
         "/api/v1/automation/discover",

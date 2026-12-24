@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
+import secrets
+from hashlib import sha256
 from jwt.exceptions import InvalidTokenError
 
 from app.core.config import Settings, get_settings
@@ -68,3 +70,15 @@ def decode_access_token(
     if not isinstance(subject, str) or not subject.isdecimal():
         return None
     return int(subject)
+
+
+def generate_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(token: str) -> str:
+    return sha256(token.encode("utf-8")).hexdigest()
+
+
+def generate_csrf_token() -> str:
+    return secrets.token_urlsafe(32)

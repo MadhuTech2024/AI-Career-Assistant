@@ -77,6 +77,7 @@ def test_agent_simple_question_and_authentication(
     assert seen[0][0] == "How can I tailor my resume?"
     assert len(seen[0][1]) == 1
     assert seen[0][2] == {"resume_selected": False, "job_selected": False}
+    client.cookies.clear()
     assert client.post(
         "/api/v1/agent/chat",
         json={"message": "How can I improve my career?"},

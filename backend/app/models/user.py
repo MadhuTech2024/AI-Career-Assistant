@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from app.models.job import Job
     from app.models.reminder import Reminder
     from app.models.resume import Resume
+    from app.models.auth_session import AuthSession
+    from app.models.password_reset_token import PasswordResetToken
 
 
 class User(Base):
