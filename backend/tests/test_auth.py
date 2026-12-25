@@ -44,6 +44,21 @@ def test_registration_creates_user_and_returns_safe_profile(
     assert "access_token=" not in response.headers.get("set-cookie", "")
 
 
+def test_registration_normalizes_email_before_persistence(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            **REGISTER_PAYLOAD,
+            "email": "  Alex.Morgan+New@Example.COM  ",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["email"] == "alex.morgan+new@example.com"
+
+
 def test_duplicate_registration_is_case_insensitive(client: TestClient) -> None:
     first = client.post("/api/v1/auth/register", json=REGISTER_PAYLOAD)
     duplicate_payload = {

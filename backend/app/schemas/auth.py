@@ -27,6 +27,11 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: Password
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, email):
+        return email.strip().lower() if isinstance(email, str) else email
+
     @field_validator("password")
     @classmethod
     def password_fits_bcrypt(cls, password: SecretStr) -> SecretStr:
@@ -40,6 +45,11 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: SecretStr
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, email):
+        return email.strip().lower() if isinstance(email, str) else email
 
     @field_validator("password")
     @classmethod

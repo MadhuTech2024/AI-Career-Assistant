@@ -202,4 +202,50 @@ describe("authentication pages", () => {
     expect(loginError.textContent).not.toContain("email or password is incorrect");
     expect(screen.getByTestId("current-path").textContent).toBe("/login");
   });
+
+  it("shows field validation feedback for registration validation errors", async () => {
+    authMocks.register.mockRejectedValue({
+      response: {
+        status: 422,
+        data: {
+          error: {
+            issues: [
+              { location: ["body", "email"], message: "invalid" },
+              { location: ["body", "password"], message: "too short" },
+            ],
+          },
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderAuthRoutes();
+    await fillSignupForm(user);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("valid email address");
+    expect(alert.textContent).toContain("12-character minimum");
+  });
+
+  it("shows unavailable and network feedback for registration failures", async () => {
+    authMocks.register.mockRejectedValue({
+      response: { status: 503 },
+    });
+    const user = userEvent.setup();
+    renderAuthRoutes();
+    await fillSignupForm(user);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(
+      (await screen.findByRole("alert")).textContent,
+    ).toContain("temporarily unavailable");
+
+    authMocks.register.mockRejectedValue({ request: {} });
+    await user.clear(screen.getByLabelText("Full name"));
+    await user.type(screen.getByLabelText("Full name"), "Alex Morgan");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not reach the server",
+    );
+  });
 });

@@ -7,9 +7,24 @@ function signupError(error) {
   const status = error?.response?.status;
   if (status === 409) return "An account with this email already exists. Sign in instead.";
   if (status === 422) {
+    const issues = error?.response?.data?.error?.issues;
+    if (Array.isArray(issues) && issues.length > 0) {
+      const messages = issues.map((issue) => {
+        const field = Array.isArray(issue.location)
+          ? issue.location.at(-1)
+          : null;
+        if (field === "email") return "Enter a valid email address.";
+        if (field === "password") return "Use a password that meets the 12-character minimum.";
+        if (field === "full_name") return "Enter your full name.";
+        return "Check the submitted account details.";
+      });
+      return [...new Set(messages)].join(" ");
+    }
     return "Some details are invalid. Check your name, email, and password requirements.";
   }
+  if (status === 503) return "Registration is temporarily unavailable. Please try again.";
   if (status >= 500) return "Registration is temporarily unavailable. Please try again.";
+  if (error?.request && !error?.response) return "Could not reach the server. Check your connection and try again.";
   if (error?.response) return "We couldn’t create your account. Please review your details.";
   return "Could not reach the server. Check your connection and try again.";
 }
