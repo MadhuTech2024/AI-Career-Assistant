@@ -103,6 +103,7 @@ def test_smtp_465_uses_implicit_tls_and_accepts_email() -> None:
 
     assert result.status == "accepted"
     assert result.accepted is True
+    assert result.error_category is None
     smtp_ssl.assert_called_once()
     client.starttls.assert_not_called()
     client.login.assert_called_once_with("resend", "test-resend-api-key")
@@ -142,6 +143,7 @@ def test_smtp_authentication_failure_is_safely_reported() -> None:
     assert result.accepted is False
     assert result.status == "failed"
     assert result.message == "SMTP delivery failed."
+    assert result.error_category == "authentication"
 
 
 def test_smtp_connection_failure_is_safely_reported() -> None:
@@ -158,4 +160,43 @@ def test_smtp_connection_failure_is_safely_reported() -> None:
 
     assert result.accepted is False
     assert result.status == "failed"
+    assert result.message == "SMTP delivery failed."
+    assert result.error_category == "connection"
+
+
+def test_smtp_recipient_rejection_is_safely_reported() -> None:
+    settings = _smtp_settings(465)
+    with patch("app.services.password_reset.smtplib.SMTP_SSL") as smtp_ssl:
+        smtp_ssl.return_value.send_message.side_effect = smtplib.SMTPRecipientsRefused(
+            {"private-recipient@example.com": (550, b"private rejection detail")}
+        )
+
+        result = get_password_reset_email_provider(settings).deliver(
+            recipient="private-recipient@example.com",
+            reset_token="private-reset-token",
+            settings=settings,
+        )
+
+    assert result.accepted is False
+    assert result.status == "failed"
+    assert result.error_category == "recipient_rejected"
+    assert result.message == "SMTP delivery failed."
+
+
+def test_smtp_timeout_is_safely_reported() -> None:
+    settings = _smtp_settings(465)
+    with patch("app.services.password_reset.smtplib.SMTP_SSL") as smtp_ssl:
+        smtp_ssl.return_value.login.side_effect = TimeoutError(
+            "private timeout detail"
+        )
+
+        result = get_password_reset_email_provider(settings).deliver(
+            recipient="person@example.com",
+            reset_token="private-reset-token",
+            settings=settings,
+        )
+
+    assert result.accepted is False
+    assert result.status == "failed"
+    assert result.error_category == "timeout"
     assert result.message == "SMTP delivery failed."

@@ -10,6 +10,7 @@ from sqlalchemy.exc import ProgrammingError
 from app.core.config import get_settings
 from app.models import AuthSession, PasswordResetToken, User
 from app.core.security import hash_refresh_token, verify_password
+from app.services.password_reset import PasswordResetDelivery
 
 REGISTER_PAYLOAD = {
     "full_name": "Alex Morgan",
@@ -516,6 +517,53 @@ def test_password_reset_email_status_is_safe_and_not_secretive(
     assert body["provider"] in {"disabled", "smtp"}
     assert isinstance(body["configured"], bool)
     assert "smtp_password" not in response.text.lower()
+
+
+def test_forgot_password_logs_sanitized_delivery_failure_and_keeps_safe_response(
+    client: TestClient,
+    monkeypatch,
+    caplog,
+) -> None:
+    client.post("/api/v1/auth/register", json=REGISTER_PAYLOAD)
+
+    class FailedProvider:
+        def deliver(self, **_kwargs) -> PasswordResetDelivery:
+            return PasswordResetDelivery(
+                accepted=False,
+                provider="smtp",
+                message="SMTP delivery failed.",
+                error_category="authentication",
+            )
+
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.auth.get_password_reset_email_provider",
+        lambda _settings: FailedProvider(),
+    )
+    caplog.set_level("WARNING", logger="app.api.v1.endpoints.auth")
+
+    response = client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": REGISTER_PAYLOAD["email"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"].startswith(
+        "If an account exists for that email"
+    )
+    record = next(
+        record
+        for record in caplog.records
+        if record.getMessage().startswith("password_reset_email_delivery ")
+    )
+    assert "provider=smtp" in record.getMessage()
+    assert "success=False" in record.getMessage()
+    assert "error_category=authentication" in record.getMessage()
+    assert record.provider == "smtp"
+    assert record.operation == "send_password_reset_email"
+    assert record.success is False
+    assert record.error_category == "authentication"
+    assert REGISTER_PAYLOAD["email"] not in caplog.text
+    assert "reset_token" not in caplog.text.lower()
 
 
 def test_missing_auth_schema_returns_safe_database_error(

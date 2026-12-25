@@ -335,16 +335,26 @@ def forgot_password(
             reset_token=raw_token,
             settings=settings,
         )
-        if delivery.accepted:
-            logger.info(
-                "Password-reset email accepted by provider.",
-                extra={"provider": delivery.provider},
-            )
-        else:
-            logger.warning(
-                "Password-reset email was not accepted.",
-                extra={"provider": delivery.provider, "status": delivery.status},
-            )
+        log_delivery = logger.info if delivery.accepted else logger.warning
+        error_category = (
+            (delivery.error_category or delivery.status)
+            if not delivery.accepted
+            else "none"
+        )
+        log_delivery(
+            "password_reset_email_delivery provider=%s operation=%s "
+            "success=%s error_category=%s",
+            delivery.provider,
+            "send_password_reset_email",
+            delivery.accepted,
+            error_category,
+            extra={
+                "provider": delivery.provider,
+                "operation": "send_password_reset_email",
+                "success": delivery.accepted,
+                "error_category": error_category,
+            },
+        )
     return PasswordResetResponse(
         message=(
             "If an account exists for that email and email delivery is available, "

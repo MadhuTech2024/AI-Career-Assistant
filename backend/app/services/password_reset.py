@@ -13,6 +13,7 @@ class PasswordResetDelivery:
     provider: str
     message: str
     status: str = "failed"
+    error_category: str | None = None
 
 
 @dataclass(frozen=True)
@@ -146,12 +147,27 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
                     client.starttls(context=tls_context)
                 client.login(settings.smtp_username or "", password)
                 client.send_message(message)
-        except (smtplib.SMTPException, OSError, TimeoutError):
+        except (smtplib.SMTPException, OSError, TimeoutError) as exc:
+            if isinstance(exc, smtplib.SMTPAuthenticationError):
+                error_category = "authentication"
+            elif isinstance(exc, smtplib.SMTPConnectError):
+                error_category = "connection"
+            elif isinstance(exc, TimeoutError):
+                error_category = "timeout"
+            elif isinstance(exc, smtplib.SMTPRecipientsRefused):
+                error_category = "recipient_rejected"
+            elif isinstance(exc, smtplib.SMTPResponseException):
+                error_category = "smtp_rejected"
+            elif isinstance(exc, OSError):
+                error_category = "connection"
+            else:
+                error_category = "smtp_error"
             return PasswordResetDelivery(
                 accepted=False,
                 provider="smtp",
                 message="SMTP delivery failed.",
                 status="failed",
+                error_category=error_category,
             )
         return PasswordResetDelivery(
             accepted=True,
