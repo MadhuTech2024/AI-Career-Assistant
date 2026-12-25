@@ -48,3 +48,18 @@ def test_smtp_provider_reports_missing_configuration_without_secrets() -> None:
 
     assert status.configured is False
     assert status.provider == "smtp"
+
+
+def test_production_reset_url_is_canonical_even_if_environment_value_is_localhost() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        environment="production",
+        cookie_secure=True,
+        cors_origins=["https://ai-career-assistant-portal.vercel.app"],
+        password_reset_url="http://localhost:5173/reset-password",
+    )
+
+    assert settings.password_reset_url == (
+        "https://ai-career-assistant-portal.vercel.app/reset-password"
+    )

@@ -385,6 +385,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_cookie_security(self):
+        if self.environment.lower() == "production":
+            self.password_reset_url = (
+                "https://ai-career-assistant-portal.vercel.app/reset-password"
+            )
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError(
                 "COOKIE_SECURE=true is required when COOKIE_SAMESITE=none."
