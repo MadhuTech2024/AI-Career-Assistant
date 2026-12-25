@@ -12,21 +12,25 @@ if (import.meta.env.PROD) {
     );
   }
 
-  try {
-    const apiUrl = new URL(configuredBaseUrl);
-    if (
-      ["localhost", "127.0.0.1", "::1"].includes(apiUrl.hostname) ||
-      apiUrl.protocol !== "https:"
-    ) {
-      throw new Error(
-        "VITE_API_BASE_URL must use HTTPS and must not target localhost.",
-      );
+  if (configuredBaseUrl !== "/api/v1") {
+    try {
+      const apiUrl = new URL(configuredBaseUrl);
+      if (
+        ["localhost", "127.0.0.1", "::1"].includes(apiUrl.hostname) ||
+        apiUrl.protocol !== "https:"
+      ) {
+        throw new Error(
+          "VITE_API_BASE_URL must use HTTPS and must not target localhost.",
+        );
+      }
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new Error(
+          "VITE_API_BASE_URL must be /api/v1 or a valid absolute HTTPS URL.",
+        );
+      }
+      throw error;
     }
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error("VITE_API_BASE_URL must be a valid absolute URL.");
-    }
-    throw error;
   }
 }
 

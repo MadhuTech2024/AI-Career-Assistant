@@ -44,6 +44,12 @@ class Job(Base):
             postgresql_where=text("external_job_id IS NOT NULL"),
             sqlite_where=text("external_job_id IS NOT NULL"),
         ),
+        Index(
+            "ix_jobs_user_archived_created",
+            "user_id",
+            "is_archived",
+            "created_at",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

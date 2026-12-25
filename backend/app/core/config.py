@@ -189,6 +189,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     Field,
@@ -298,6 +299,30 @@ class Settings(BaseSettings):
             return "postgresql+psycopg://" + url[len("postgresql://"):]
         return url
 
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: list[str]) -> list[str]:
+        normalized_origins = []
+        for origin in value:
+            parsed = urlsplit(origin)
+            if (
+                origin != origin.strip()
+                or origin == "*"
+                or parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.path not in {"", "/"}
+                or parsed.query
+                or parsed.fragment
+                or parsed.username is not None
+                or parsed.password is not None
+            ):
+                raise ValueError(
+                    "CORS_ORIGINS must contain exact HTTP(S) origins; "
+                    "wildcards and URL paths are not allowed."
+                )
+            normalized_origins.append(origin.rstrip("/"))
+        return normalized_origins
+
     @field_validator("automation_chromium_executable", mode="before")
     @classmethod
     def normalize_chromium_executable(cls, value):
@@ -368,6 +393,19 @@ class Settings(BaseSettings):
             raise ValueError(
                 "COOKIE_SECURE=true is required in production."
             )
+        if self.environment.lower() == "production":
+            insecure_origins = [
+                origin
+                for origin in self.cors_origins
+                if urlsplit(origin).scheme != "https"
+                or urlsplit(origin).hostname
+                in {"localhost", "127.0.0.1", "::1"}
+            ]
+            if insecure_origins:
+                raise ValueError(
+                    "CORS_ORIGINS must use HTTPS and non-localhost hosts "
+                    "in production."
+                )
         return self
 
 
