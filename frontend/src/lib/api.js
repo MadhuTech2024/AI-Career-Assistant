@@ -6,36 +6,12 @@ const configuredBaseUrl =
     : "";
 
 if (import.meta.env.PROD) {
-  if (!configuredBaseUrl) {
-    throw new Error(
-      "VITE_API_BASE_URL is required for production builds.",
-    );
-  }
-
-  if (configuredBaseUrl !== "/api/v1") {
-    try {
-      const apiUrl = new URL(configuredBaseUrl);
-      if (
-        ["localhost", "127.0.0.1", "::1"].includes(apiUrl.hostname) ||
-        apiUrl.protocol !== "https:"
-      ) {
-        throw new Error(
-          "VITE_API_BASE_URL must use HTTPS and must not target localhost.",
-        );
-      }
-    } catch (error) {
-      if (error instanceof TypeError) {
-        throw new Error(
-          "VITE_API_BASE_URL must be /api/v1 or a valid absolute HTTPS URL.",
-        );
-      }
-      throw error;
-    }
-  }
+  // Vercel proxies /api/v1 to Render. Always use the same-origin path in
+  // production so stale or absolute environment values cannot bypass the proxy.
 }
 
 const api = axios.create({
-  baseURL: configuredBaseUrl || "/api/v1",
+  baseURL: import.meta.env.PROD ? "/api/v1" : configuredBaseUrl || "/api/v1",
   withCredentials: true,
   timeout: 15_000,
   headers: {
