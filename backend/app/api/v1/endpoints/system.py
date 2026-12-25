@@ -25,6 +25,7 @@ def password_reset_email_status() -> dict:
         "provider": status.provider,
         "configured": status.configured,
         "message": status.message,
+        "missing_configuration": list(status.missing_configuration),
     }
 
 

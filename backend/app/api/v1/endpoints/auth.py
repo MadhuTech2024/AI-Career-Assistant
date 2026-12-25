@@ -335,7 +335,7 @@ def forgot_password(
             reset_token=raw_token,
             settings=settings,
         )
-        if delivery.delivered:
+        if delivery.accepted:
             logger.info(
                 "Password-reset email accepted by provider.",
                 extra={"provider": delivery.provider},
@@ -346,7 +346,10 @@ def forgot_password(
                 extra={"provider": delivery.provider, "status": delivery.status},
             )
     return PasswordResetResponse(
-        message="If an account exists for that email, password reset instructions will be sent."
+        message=(
+            "If an account exists for that email and email delivery is available, "
+            "password reset instructions will be sent."
+        )
     )
 
 

@@ -104,7 +104,7 @@ Cross-origin frontend/backend deployments should use:
 - explicit frontend origin values in `CORS_ORIGINS`
 - `VITE_API_BASE_URL` set to the deployed backend `/api/v1` URL
 
-Bearer access tokens remain supported for API clients and existing integrations. Password reset is a secure, single-use, hashed-token workflow. Email delivery is not implemented because no email provider is configured; the forgot-password endpoint intentionally returns an account-enumeration-safe response.
+Bearer access tokens remain supported for API clients and existing integrations. Password reset uses secure, single-use, hashed tokens. The forgot-password endpoint always returns an account-enumeration-safe response.
 
 ## Automation history
 
@@ -122,7 +122,7 @@ Before applying migrations, take a Neon backup and obtain explicit approval. Rev
 
 The historical `a388717434a3` migration adds non-null `jobs.user_id` without an ownership backfill. Disposable PostgreSQL verification confirmed that upgrading a database containing legacy jobs fails with `NotNullViolation`. Do not rewrite this migration. Before deployment to a database that may contain legacy jobs, reconcile or explicitly assign ownership for every legacy row or stop the migration at a reviewed precondition. Never delete legacy jobs solely to make the migration pass.
 
-Password-reset delivery supports a disabled provider by default. To enable SMTP delivery, configure `PASSWORD_RESET_EMAIL_MODE=smtp`, `PASSWORD_RESET_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_USE_TLS`. Reset tokens are never included in API responses or logs. If delivery fails, the API returns the same enumeration-safe response and does not claim that email was delivered.
+Password-reset delivery supports a disabled provider by default. To enable Resend SMTP, configure `PASSWORD_RESET_EMAIL_MODE=smtp`, `PASSWORD_RESET_URL`, `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`, `SMTP_USERNAME=resend`, `SMTP_PASSWORD` with a Resend API key, `SMTP_FROM_EMAIL` with a verified sender, and `SMTP_USE_TLS=true`. Port 465 uses implicit TLS; other ports use STARTTLS when TLS is enabled (use port 587 for Resend STARTTLS). Configure secrets only in the deployment secret manager. `GET /api/v1/password-reset-email/status` reports the provider and missing variable names without exposing credentials. SMTP acceptance does not prove inbox delivery; the provider status is logged as `accepted`, and actual delivery requires checking the recipient inbox/provider events. Reset tokens are never included in API responses or logs.
 
 ### Deployment cookie settings
 

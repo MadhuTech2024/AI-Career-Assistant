@@ -1,14 +1,15 @@
+from dataclasses import dataclass
 import smtplib
+import ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode, urlsplit, urlunsplit
-from dataclasses import dataclass
 
 from app.core.config import Settings
 
 
 @dataclass(frozen=True)
 class PasswordResetDelivery:
-    delivered: bool
+    accepted: bool
     provider: str
     message: str
     status: str = "failed"
@@ -19,6 +20,7 @@ class PasswordResetProviderStatus:
     configured: bool
     provider: str
     message: str
+    missing_configuration: tuple[str, ...] = ()
 
 
 class PasswordResetEmailProvider:
@@ -41,7 +43,7 @@ class PasswordResetEmailProvider:
         del reset_token
         del settings
         return PasswordResetDelivery(
-            delivered=False,
+            accepted=False,
             provider="disabled",
             message="Password-reset email delivery is not configured.",
             status="disabled",
@@ -57,7 +59,12 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
             missing.append("SMTP_PORT")
         if not settings.smtp_from_email:
             missing.append("SMTP_FROM_EMAIL")
-        if settings.smtp_username and not settings.smtp_password:
+        if not settings.smtp_username:
+            missing.append("SMTP_USERNAME")
+        if (
+            settings.smtp_password is None
+            or not settings.smtp_password.get_secret_value().strip()
+        ):
             missing.append("SMTP_PASSWORD")
         if not settings.password_reset_url:
             missing.append("PASSWORD_RESET_URL")
@@ -67,6 +74,7 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
                 configured=False,
                 provider="smtp",
                 message="SMTP configuration is incomplete.",
+                missing_configuration=tuple(missing),
             )
         return PasswordResetProviderStatus(
             configured=True,
@@ -84,7 +92,7 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
         reset_link = build_reset_link(settings.password_reset_url, reset_token)
         if not reset_link:
             return PasswordResetDelivery(
-                delivered=False,
+                accepted=False,
                 provider="smtp",
                 message="Password-reset URL is not configured.",
                 status="not_configured",
@@ -93,9 +101,12 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
             not settings.smtp_host
             or not settings.smtp_port
             or not settings.smtp_from_email
+            or not settings.smtp_username
+            or settings.smtp_password is None
+            or not settings.smtp_password.get_secret_value().strip()
         ):
             return PasswordResetDelivery(
-                delivered=False,
+                accepted=False,
                 provider="smtp",
                 message="SMTP configuration is incomplete.",
                 status="not_configured",
@@ -111,30 +122,39 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
             "If you did not request this, ignore this email."
         )
         try:
-            with smtplib.SMTP(
-                settings.smtp_host,
-                settings.smtp_port,
-                timeout=10,
-            ) as client:
-                if settings.smtp_use_tls:
-                    client.starttls()
-                if settings.smtp_username:
-                    password = (
-                        settings.smtp_password.get_secret_value()
-                        if settings.smtp_password
-                        else ""
-                    )
-                    client.login(settings.smtp_username, password)
+            password = (
+                settings.smtp_password.get_secret_value()
+                if settings.smtp_password
+                else ""
+            )
+            tls_context = ssl.create_default_context()
+            if settings.smtp_port == 465:
+                client = smtplib.SMTP_SSL(
+                    settings.smtp_host,
+                    settings.smtp_port,
+                    timeout=10,
+                    context=tls_context,
+                )
+            else:
+                client = smtplib.SMTP(
+                    settings.smtp_host,
+                    settings.smtp_port,
+                    timeout=10,
+                )
+            with client:
+                if settings.smtp_port != 465 and settings.smtp_use_tls:
+                    client.starttls(context=tls_context)
+                client.login(settings.smtp_username or "", password)
                 client.send_message(message)
         except (smtplib.SMTPException, OSError, TimeoutError):
             return PasswordResetDelivery(
-                delivered=False,
+                accepted=False,
                 provider="smtp",
                 message="SMTP delivery failed.",
                 status="failed",
             )
         return PasswordResetDelivery(
-            delivered=True,
+            accepted=True,
             provider="smtp",
             message="SMTP server accepted the password-reset email.",
             status="accepted",

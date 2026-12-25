@@ -266,7 +266,7 @@ describe("authentication pages", () => {
     passwordResetApi.post.mockResolvedValue({
       data: {
         message:
-          "If an account exists for that email, password reset instructions will be sent.",
+          "If an account exists for that email and email delivery is available, password reset instructions will be sent.",
       },
     });
     const user = userEvent.setup();

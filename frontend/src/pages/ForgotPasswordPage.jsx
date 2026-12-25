@@ -31,7 +31,7 @@ export default function ForgotPasswordPage() {
         setError("Could not reach the server. Check your connection and try again.");
       } else {
         setMessage(
-          "If an account exists for that email, password reset instructions will be sent.",
+          "If an account exists for that email and email delivery is available, password reset instructions will be sent.",
         );
       }
     } finally {

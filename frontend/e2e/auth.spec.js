@@ -69,6 +69,50 @@ test("unknown routes show a safe 404 and forgot-password route is accessible", a
   await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
 });
 
+test("forgot-password and reset-password forms submit safely with encoded tokens", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/auth/forgot-password", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        message:
+          "If an account exists for that email and email delivery is available, password reset instructions will be sent.",
+      }),
+    }),
+  );
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await page.getByLabel("Email address").fill("person@example.com");
+  await page.getByRole("button", { name: "Send reset instructions" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "password reset instructions",
+  );
+
+  let resetPayload;
+  await page.route("**/api/v1/auth/reset-password", async (route) => {
+    resetPayload = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        message: "Your password has been reset. Sign in again.",
+      }),
+    });
+  });
+  await page.goto("/reset-password?token=encoded%2Breset%20token");
+  await page.getByLabel("New password").fill("a-new-secure-password");
+  await page.getByLabel("Confirm password").fill("a-new-secure-password");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByRole("status")).toContainText("password has been reset");
+  expect(resetPayload).toEqual({
+    token: "encoded+reset token",
+    password: "a-new-secure-password",
+  });
+});
+
 test("public authentication and 404 views have no horizontal overflow", async ({
   page,
 }) => {
