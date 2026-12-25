@@ -20,13 +20,22 @@ export default function ForgotPasswordPage() {
     setSubmitting(true);
     setMessage("");
     try {
-      const { data } = await api.post("/auth/forgot-password", {
-        email: normalizedEmail,
-      });
+      const { data } = await api.post(
+        "/auth/forgot-password",
+        { email: normalizedEmail },
+        { timeout: 60_000 },
+      );
       setMessage(data.message);
     } catch (requestError) {
       if (requestError?.response?.status === 429) {
         setError("Too many reset requests. Please wait and try again.");
+      } else if (
+        requestError?.code === "ECONNABORTED" ||
+        requestError?.code === "ETIMEDOUT"
+      ) {
+        setError(
+          "The request timed out. It may still have been processed; wait before trying again.",
+        );
       } else if (!requestError?.response) {
         setError("Could not reach the server. Check your connection and try again.");
       } else {

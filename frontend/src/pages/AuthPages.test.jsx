@@ -283,10 +283,55 @@ describe("authentication pages", () => {
     expect(passwordResetApi.post).toHaveBeenCalledWith(
       "/auth/forgot-password",
       { email: "alex@example.com" },
+      { timeout: 60_000 },
     );
     expect((await screen.findByRole("status")).textContent).toContain(
       "password reset instructions",
     );
+  });
+
+  it("distinguishes forgot-password timeout and network failures", async () => {
+    const user = userEvent.setup();
+    renderAuthRoutes("/forgot-password");
+    await user.type(screen.getByLabelText("Email address"), "alex@example.com");
+
+    passwordResetApi.post.mockRejectedValueOnce({
+      code: "ECONNABORTED",
+      request: {},
+    });
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "request timed out",
+    );
+
+    passwordResetApi.post.mockRejectedValueOnce({ request: {} });
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not reach the server",
+    );
+  });
+
+  it("handles HTTP reset-request errors without revealing account existence", async () => {
+    const user = userEvent.setup();
+    renderAuthRoutes("/forgot-password");
+    await user.type(screen.getByLabelText("Email address"), "alex@example.com");
+
+    passwordResetApi.post.mockRejectedValueOnce({
+      response: { status: 429 },
+    });
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Too many reset requests",
+    );
+
+    passwordResetApi.post.mockRejectedValueOnce({
+      response: { status: 503 },
+    });
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "email delivery is available",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("requires a reset token before submitting", async () => {
