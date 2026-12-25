@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 from typing import Annotated
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select, update
@@ -46,6 +47,7 @@ from app.services.auth import (
 from app.services.password_reset import get_password_reset_email_provider
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+logger = logging.getLogger(__name__)
 DatabaseSession = Annotated[Session, Depends(get_db)]
 AuthenticatedUser = Annotated[User, Depends(get_current_user)]
 
@@ -328,11 +330,21 @@ def forgot_password(
         db.commit()
         settings = get_settings()
         provider = get_password_reset_email_provider(settings)
-        provider.deliver(
+        delivery = provider.deliver(
             recipient=str(user.email),
             reset_token=raw_token,
             settings=settings,
         )
+        if delivery.delivered:
+            logger.info(
+                "Password-reset email accepted by provider.",
+                extra={"provider": delivery.provider},
+            )
+        else:
+            logger.warning(
+                "Password-reset email was not accepted.",
+                extra={"provider": delivery.provider, "status": delivery.status},
+            )
     return PasswordResetResponse(
         message="If an account exists for that email, password reset instructions will be sent."
     )

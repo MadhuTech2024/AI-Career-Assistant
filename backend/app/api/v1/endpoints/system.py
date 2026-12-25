@@ -5,6 +5,8 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
+from app.core.config import get_settings
+from app.services.password_reset import get_password_reset_email_provider
 from app.schemas.responses import (
     DatabaseTestResponse,
     ErrorResponse,
@@ -12,6 +14,18 @@ from app.schemas.responses import (
 )
 
 router = APIRouter()
+
+
+@router.get("/password-reset-email/status", tags=["system"])
+def password_reset_email_status() -> dict:
+    settings = get_settings()
+    provider = get_password_reset_email_provider(settings)
+    status = provider.status(settings)
+    return {
+        "provider": status.provider,
+        "configured": status.configured,
+        "message": status.message,
+    }
 
 
 @router.get("/test", response_model=TestResponse, tags=["system"])

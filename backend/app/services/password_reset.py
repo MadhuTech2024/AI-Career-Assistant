@@ -1,7 +1,7 @@
-from dataclasses import dataclass
 import smtplib
 from email.message import EmailMessage
 from urllib.parse import urlencode, urlsplit, urlunsplit
+from dataclasses import dataclass
 
 from app.core.config import Settings
 
@@ -11,9 +11,25 @@ class PasswordResetDelivery:
     delivered: bool
     provider: str
     message: str
+    status: str = "failed"
+
+
+@dataclass(frozen=True)
+class PasswordResetProviderStatus:
+    configured: bool
+    provider: str
+    message: str
 
 
 class PasswordResetEmailProvider:
+    def status(self, settings: Settings) -> PasswordResetProviderStatus:
+        del settings
+        return PasswordResetProviderStatus(
+            configured=False,
+            provider="disabled",
+            message="Password-reset email delivery is disabled.",
+        )
+
     def deliver(
         self,
         *,
@@ -28,10 +44,36 @@ class PasswordResetEmailProvider:
             delivered=False,
             provider="disabled",
             message="Password-reset email delivery is not configured.",
+            status="disabled",
         )
 
 
 class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
+    def status(self, settings: Settings) -> PasswordResetProviderStatus:
+        missing = []
+        if not settings.smtp_host:
+            missing.append("SMTP_HOST")
+        if not settings.smtp_port:
+            missing.append("SMTP_PORT")
+        if not settings.smtp_from_email:
+            missing.append("SMTP_FROM_EMAIL")
+        if settings.smtp_username and not settings.smtp_password:
+            missing.append("SMTP_PASSWORD")
+        if not settings.password_reset_url:
+            missing.append("PASSWORD_RESET_URL")
+
+        if missing:
+            return PasswordResetProviderStatus(
+                configured=False,
+                provider="smtp",
+                message="SMTP configuration is incomplete.",
+            )
+        return PasswordResetProviderStatus(
+            configured=True,
+            provider="smtp",
+            message="SMTP configuration is complete.",
+        )
+
     def deliver(
         self,
         *,
@@ -45,6 +87,7 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
                 delivered=False,
                 provider="smtp",
                 message="Password-reset URL is not configured.",
+                status="not_configured",
             )
         if (
             not settings.smtp_host
@@ -55,6 +98,7 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
                 delivered=False,
                 provider="smtp",
                 message="SMTP configuration is incomplete.",
+                status="not_configured",
             )
 
         message = EmailMessage()
@@ -87,11 +131,13 @@ class SMTPPasswordResetEmailProvider(PasswordResetEmailProvider):
                 delivered=False,
                 provider="smtp",
                 message="SMTP delivery failed.",
+                status="failed",
             )
         return PasswordResetDelivery(
             delivered=True,
             provider="smtp",
-            message="Password-reset email delivered.",
+            message="SMTP server accepted the password-reset email.",
+            status="accepted",
         )
 
 

@@ -33,3 +33,18 @@ def test_reset_link_contains_token_in_query_only() -> None:
         "https://example.com/reset-password?"
         "token=single-use-reset-token"
     )
+
+
+def test_smtp_provider_reports_missing_configuration_without_secrets() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        password_reset_email_mode="smtp",
+        password_reset_url="https://example.com/reset-password",
+    )
+    provider = get_password_reset_email_provider(settings)
+
+    status = provider.status(settings)
+
+    assert status.configured is False
+    assert status.provider == "smtp"

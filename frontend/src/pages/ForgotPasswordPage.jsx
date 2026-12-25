@@ -6,19 +6,34 @@ import api from "../lib/api.js";
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setError("");
+    const normalizedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError("Enter a valid email address.");
+      return;
+    }
     setSubmitting(true);
     setMessage("");
     try {
-      const { data } = await api.post("/auth/forgot-password", { email });
+      const { data } = await api.post("/auth/forgot-password", {
+        email: normalizedEmail,
+      });
       setMessage(data.message);
-    } catch {
-      setMessage(
-        "If an account exists for that email, password reset instructions will be sent.",
-      );
+    } catch (requestError) {
+      if (requestError?.response?.status === 429) {
+        setError("Too many reset requests. Please wait and try again.");
+      } else if (!requestError?.response) {
+        setError("Could not reach the server. Check your connection and try again.");
+      } else {
+        setMessage(
+          "If an account exists for that email, password reset instructions will be sent.",
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -36,7 +51,12 @@ export default function ForgotPasswordPage() {
             {message}
           </p>
         )}
-        <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+        {error && (
+          <p className="mt-5 rounded-xl border border-rose-400/15 bg-rose-400/[0.05] px-3 py-2 text-xs text-rose-200" role="alert">
+            {error}
+          </p>
+        )}
+        <form className="mt-5 space-y-4" noValidate onSubmit={handleSubmit}>
           <label className="block text-xs font-medium text-slate-300" htmlFor="forgot-email">
             Email address
           </label>

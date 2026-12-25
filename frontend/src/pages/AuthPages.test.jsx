@@ -4,10 +4,16 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "./LoginPage.jsx";
 import SignupPage from "./SignupPage.jsx";
+import ForgotPasswordPage from "./ForgotPasswordPage.jsx";
+import ResetPasswordPage from "./ResetPasswordPage.jsx";
 
 const authMocks = vi.hoisted(() => ({
   login: vi.fn(),
   register: vi.fn(),
+}));
+
+const passwordResetApi = vi.hoisted(() => ({
+  post: vi.fn(),
 }));
 
 vi.mock("../context/AuthContext.jsx", () => ({
@@ -17,6 +23,10 @@ vi.mock("../context/AuthContext.jsx", () => ({
     login: authMocks.login,
     register: authMocks.register,
   }),
+}));
+
+vi.mock("../lib/api.js", () => ({
+  default: passwordResetApi,
 }));
 
 function RouteState() {
@@ -51,6 +61,8 @@ function renderAuthRoutes(initialEntry = "/signup") {
           }
           path="/login"
         />
+        <Route element={<ForgotPasswordPage />} path="/forgot-password" />
+        <Route element={<ResetPasswordPage />} path="/reset-password" />
         <Route element={<RouteState />} path="/dashboard" />
       </Routes>
     </MemoryRouter>,
@@ -73,6 +85,7 @@ async function fillSignupForm(user) {
 beforeEach(() => {
   authMocks.login.mockReset();
   authMocks.register.mockReset();
+  passwordResetApi.post.mockReset();
 });
 
 describe("authentication pages", () => {
@@ -246,6 +259,73 @@ describe("authentication pages", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Could not reach the server",
+    );
+  });
+
+  it("validates and submits a forgot-password request", async () => {
+    passwordResetApi.post.mockResolvedValue({
+      data: {
+        message:
+          "If an account exists for that email, password reset instructions will be sent.",
+      },
+    });
+    const user = userEvent.setup();
+    renderAuthRoutes("/forgot-password");
+
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Enter a valid email address",
+    );
+
+    await user.type(screen.getByLabelText("Email address"), "alex@example.com");
+    await user.click(screen.getByRole("button", { name: "Send reset instructions" }));
+
+    expect(passwordResetApi.post).toHaveBeenCalledWith(
+      "/auth/forgot-password",
+      { email: "alex@example.com" },
+    );
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "password reset instructions",
+    );
+  });
+
+  it("requires a reset token before submitting", async () => {
+    const user = userEvent.setup();
+    renderAuthRoutes("/reset-password");
+
+    await user.type(screen.getByLabelText("New password"), "a-new-secure-password");
+    await user.type(
+      screen.getByLabelText("Confirm password"),
+      "a-new-secure-password",
+    );
+    await user.click(screen.getByRole("button", { name: "Reset password" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "missing its reset token",
+    );
+  });
+
+  it("submits a valid replacement password with a reset token", async () => {
+    passwordResetApi.post.mockResolvedValue({
+      data: { message: "Your password has been reset. Sign in again." },
+    });
+    const user = userEvent.setup();
+    renderAuthRoutes("/reset-password?token=test-reset-token");
+
+    await user.type(screen.getByLabelText("New password"), "a-new-secure-password");
+    await user.type(
+      screen.getByLabelText("Confirm password"),
+      "a-new-secure-password",
+    );
+    await user.click(screen.getByRole("button", { name: "Reset password" }));
+    expect(passwordResetApi.post).toHaveBeenCalledWith(
+      "/auth/reset-password",
+      {
+        token: "test-reset-token",
+        password: "a-new-secure-password",
+      },
+    );
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "password has been reset",
     );
   });
 });

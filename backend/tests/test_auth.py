@@ -506,6 +506,18 @@ def test_password_reset_is_single_use_and_revokes_sessions(
     assert reused.status_code == 400
 
 
+def test_password_reset_email_status_is_safe_and_not_secretive(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/v1/password-reset-email/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] in {"disabled", "smtp"}
+    assert isinstance(body["configured"], bool)
+    assert "smtp_password" not in response.text.lower()
+
+
 def test_missing_auth_schema_returns_safe_database_error(
     client: TestClient,
     monkeypatch,

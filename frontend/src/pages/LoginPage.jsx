@@ -107,15 +107,6 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <div className="mt-3 text-right">
-            <Link
-              className="text-xs font-medium text-violet-300 hover:text-violet-200"
-              to="/forgot-password"
-            >
-              Forgot password?
-            </Link>
-          </div>
-
           {successMessage && (
             <p
               className="mb-4 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.05] px-3 py-2 text-xs text-emerald-200"
@@ -191,6 +182,14 @@ export default function LoginPage() {
                     <Eye aria-hidden="true" size={16} />
                   )}
                 </button>
+              </div>
+              <div className="mt-2 text-right">
+                <Link
+                  className="text-xs font-medium text-violet-300 hover:text-violet-200"
+                  to="/forgot-password"
+                >
+                  Forgot password?
+                </Link>
               </div>
             </div>
 
