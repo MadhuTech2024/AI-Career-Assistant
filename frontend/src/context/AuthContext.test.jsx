@@ -8,6 +8,8 @@ vi.mock("../lib/api.js", () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
+    setAccessToken: vi.fn(),
+    clearAccessToken: vi.fn(),
   },
 }));
 
@@ -37,6 +39,8 @@ function LoginProbe() {
 beforeEach(() => {
   api.get.mockReset();
   api.post.mockReset();
+  api.setAccessToken.mockReset();
+  api.clearAccessToken.mockReset();
 });
 
 describe("AuthContext login flow", () => {
@@ -61,6 +65,7 @@ describe("AuthContext login flow", () => {
       email: "alex@example.com",
       password: "test-password",
     });
+    expect(api.setAccessToken).toHaveBeenCalledWith("opaque-test-token");
     expect(api.get).toHaveBeenCalledWith("/auth/me");
   });
 });

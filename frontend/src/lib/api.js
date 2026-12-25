@@ -43,6 +43,17 @@ const api = axios.create({
   },
 });
 
+let accessToken = null;
+
+api.setAccessToken = (token) => {
+  accessToken =
+    typeof token === "string" && token.length > 0 ? token : null;
+};
+
+api.clearAccessToken = () => {
+  accessToken = null;
+};
+
 let unauthorizedEventDispatched = false;
 let refreshPromise = null;
 
@@ -57,6 +68,10 @@ function getCookie(name) {
 }
 
 api.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${accessToken}`;
+  }
   return config;
 });
 

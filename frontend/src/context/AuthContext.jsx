@@ -28,6 +28,7 @@ export function AuthProvider({ children }) {
   const restoreRequestRef = useRef(null);
 
   const clearSession = useCallback(() => {
+    api.clearAccessToken?.();
     setUser(null);
     setToken(null);
   }, []);
@@ -44,6 +45,7 @@ export function AuthProvider({ children }) {
       if (typeof data.access_token !== "string" || !data.access_token) {
         throw new Error("The server did not return a valid sign-in session.");
       }
+      api.setAccessToken?.(data.access_token);
       setToken("cookie-session");
       try {
         const { data: profile } = await api.get("/auth/me");
@@ -94,11 +96,12 @@ export function AuthProvider({ children }) {
     const csrfToken = getCookie("csrf_token");
     if (!csrfToken) return null;
     try {
-      await api.post(
+      const { data } = await api.post(
         "/auth/refresh",
         {},
         { headers: { "X-CSRF-Token": csrfToken } },
       );
+      api.setAccessToken?.(data?.access_token);
       return await refreshUser();
     } catch {
       clearSession();
