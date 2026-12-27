@@ -132,4 +132,65 @@ export async function getRecommendations({
   return data;
 }
 
+export async function getMatchedRecommendations({
+  resumeId,
+  minScore = 0,
+  role,
+  location,
+  experience,
+  employmentType,
+  skill,
+  sort = "match_score",
+  limit = 20,
+  offset = 0,
+  signal,
+} = {}) {
+  const params = {
+    ...(resumeId ? { resume_id: resumeId } : {}),
+    ...(minScore ? { min_score: minScore } : {}),
+    ...(role ? { role } : {}),
+    ...(location ? { location } : {}),
+    ...(experience ? { experience } : {}),
+    ...(employmentType ? { employment_type: employmentType } : {}),
+    ...(skill ? { skill } : {}),
+    sort,
+    limit,
+    offset,
+  };
+  const { data } = await api.get("/recommendations/matched", {
+    params,
+    signal,
+    timeout: 30_000,
+  });
+  if (!Array.isArray(data?.recommendations)) {
+    throw new Error("Unexpected matched recommendations response.");
+  }
+  return data;
+}
+
+export async function getResumeMatchStatus({ resumeId, signal } = {}) {
+  const { data } = await api.get("/recommendations/status", {
+    params: resumeId ? { resume_id: resumeId } : undefined,
+    signal,
+  });
+  return data;
+}
+
+export async function refreshResumeMatches({
+  resumeId,
+  extraSkills = [],
+  signal,
+} = {}) {
+  const { data } = await api.post(
+    "/recommendations/refresh",
+    {
+      ...(resumeId ? { resume_id: resumeId } : {}),
+      extra_skills: extraSkills,
+    },
+    { signal, timeout: 30_000 },
+  );
+  invalidateRecommendationsCache();
+  return data;
+}
+
 export { APPLICATION_STATUSES };

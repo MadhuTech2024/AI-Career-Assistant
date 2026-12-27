@@ -1,4 +1,5 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
+import { RouteErrorElement } from "../components/ErrorBoundary.jsx";
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import AppLayout from "../layouts/AppLayout.jsx";
 import CoverLettersPage from "../pages/CoverLetters.jsx";
@@ -19,6 +20,7 @@ const router = createBrowserRouter([
   { path: "/reset-password", element: <ResetPasswordPage /> },
   {
     path: "/",
+    errorElement: <RouteErrorElement />,
     element: (
       <ProtectedRoute>
         <AppLayout />

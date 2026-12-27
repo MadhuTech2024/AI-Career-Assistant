@@ -76,7 +76,9 @@ def test_model_relationships_and_constraints() -> None:
             "users",
             "resumes",
             "resume_analyses",
+            "resume_match_profiles",
             "jobs",
+            "job_recommendations",
             "applications",
             "auth_rate_limit_windows",
             "auth_sessions",
@@ -89,6 +91,13 @@ def test_model_relationships_and_constraints() -> None:
             "reminders",
             "application_activities",
         }
+        assert inspector.get_foreign_keys("resume_match_profiles")
+        assert inspector.get_foreign_keys("job_recommendations")
+        rec_unique = {
+            tuple(constraint["column_names"])
+            for constraint in inspector.get_unique_constraints("job_recommendations")
+        }
+        assert ("user_id", "resume_id", "job_id") in rec_unique
         assert inspector.get_unique_constraints("users")[0]["column_names"] == [
             "email"
         ]

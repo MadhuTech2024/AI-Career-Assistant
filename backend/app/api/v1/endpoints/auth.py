@@ -105,7 +105,13 @@ def _csrf_valid(request: Request, settings) -> bool:
     return bool(cookie and header and cookie == header)
 
 
-def _create_auth_session(db: Session, user: User, settings) -> tuple[str, str, str]:
+def _create_auth_session(
+    db: Session,
+    user: User,
+    settings,
+    *,
+    commit: bool = True,
+) -> tuple[str, str, str]:
     refresh_token = generate_refresh_token()
     csrf_token = generate_csrf_token()
     expires = datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)
@@ -114,7 +120,10 @@ def _create_auth_session(db: Session, user: User, settings) -> tuple[str, str, s
         token_hash=hash_refresh_token(refresh_token),
         expires_at=expires,
     ))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return refresh_token, csrf_token, expires.isoformat()
 
 
@@ -250,7 +259,12 @@ def refresh_session(
         )
 
     session.revoked_at = now
-    new_refresh, csrf_token, _ = _create_auth_session(db, session.user, settings)
+    new_refresh, csrf_token, _ = _create_auth_session(
+        db,
+        session.user,
+        settings,
+        commit=False,
+    )
     session.replaced_by_hash = hash_refresh_token(new_refresh)
     db.commit()
     access_token = create_access_token(session.user_id, settings)

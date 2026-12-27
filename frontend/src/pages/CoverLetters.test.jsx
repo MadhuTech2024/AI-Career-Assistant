@@ -130,4 +130,27 @@ describe("CoverLettersPage generation retry", () => {
     expect(await screen.findByText("Check your backend connection.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
+
+  it("does not crash when resumes or jobs API returns undefined/HTML payloads", async () => {
+    api.get.mockImplementation(async (path) => {
+      if (path === "/resumes/") return { data: "<html>502 Bad Gateway</html>" };
+      if (path === "/jobs/") return { data: {} };
+      return { data: { connected: false } };
+    });
+
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Received an unexpected response while loading resumes. Please retry.",
+      ),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Received an unexpected response while loading saved jobs. Please retry.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry loading resumes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry loading jobs" })).toBeTruthy();
+  });
 });

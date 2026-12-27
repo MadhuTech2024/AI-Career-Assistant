@@ -3,7 +3,7 @@ import {
   ArrowUpRight,
   BookOpenCheck,
   BriefcaseBusiness,
-  ChevronDown,
+  CheckCircle2,
   ExternalLink,
   FileSearch,
   LoaderCircle,
@@ -24,10 +24,15 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { getJobById, getRecommendations } from "../services/jobService.js";
+import {
+  getJobById,
+  getMatchedRecommendations,
+  getRecommendations,
+  refreshResumeMatches,
+} from "../services/jobService.js";
 import { getResumes } from "../services/resumeService.js";
 
-const PAGE_SIZE = 3;
+const PAGE_SIZE = 10;
 const STRONG_MATCH_MIN = 80;
 const GOOD_MATCH_MIN = 60;
 
@@ -48,7 +53,7 @@ function getErrorMessage(error) {
   if (status === 422) return "The selected resume or job data could not be evaluated.";
   if (status === 429) return "AI matching is rate limited. Wait briefly and try again.";
   if (status === 502) return "The AI provider could not complete matching right now.";
-  if (status === 503) return "The database is temporarily unavailable.";
+  if (status === 503) return "The database or matching service is temporarily unavailable.";
   if (status >= 500) return "The server could not complete this request.";
   if (error?.response) return "The request could not be completed.";
   return "Could not reach the server. Check your connection and try again.";
@@ -60,33 +65,92 @@ function categoryFor(score) {
   return "Other matches";
 }
 
+function formatSalary(job) {
+  if (job.salary_min == null && job.salary_max == null) return null;
+  const currency = job.salary_currency || "";
+  const period = job.salary_period ? ` / ${job.salary_period}` : "";
+  if (job.salary_min != null && job.salary_max != null) {
+    return `${currency} ${job.salary_min.toLocaleString()}–${job.salary_max.toLocaleString()}${period}`.trim();
+  }
+  const value = job.salary_min ?? job.salary_max;
+  return `${currency} ${value.toLocaleString()}${period}`.trim();
+}
+
 function ScoreRing({ value }) {
+  const color =
+    value >= STRONG_MATCH_MIN
+      ? "#34d399"
+      : value >= GOOD_MATCH_MIN
+        ? "#a78bfa"
+        : "#fbbf24";
   return (
     <div
       aria-label={`${value}% match`}
       className="flex size-14 shrink-0 items-center justify-center rounded-full"
       role="img"
       style={{
-        background: `conic-gradient(#a78bfa ${value * 3.6}deg, #ffffff14 0deg)`,
+        background: `conic-gradient(${color} ${value * 3.6}deg, #ffffff14 0deg)`,
       }}
     >
-      <span className="flex size-11 items-center justify-center rounded-full bg-[#11111a] text-xs font-semibold text-violet-200">
+      <span className="flex size-11 items-center justify-center rounded-full bg-[#11111a] text-xs font-semibold text-white">
         {value}%
       </span>
     </div>
   );
 }
 
-function SkillList({ title, skills, note }) {
+function BreakdownBars({ breakdown }) {
+  if (!breakdown) return null;
+  const rows = [
+    ["Skills", breakdown.skill_score],
+    ["Role", breakdown.role_score],
+    ["Experience", breakdown.experience_score],
+    ["Keywords", breakdown.keyword_score],
+    ["Education", breakdown.education_score],
+    ["Preferences", breakdown.preference_score],
+  ];
+  return (
+    <div className="mt-4 rounded-xl border border-white/[0.06] bg-black/20 p-3">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        Score breakdown
+      </p>
+      <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map(([label, score]) => (
+          <div key={label}>
+            <div className="mb-1 flex items-center justify-between text-[10px]">
+              <span className="text-slate-400">{label}</span>
+              <span className="tabular-nums text-slate-200">{score}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="h-full rounded-full bg-violet-400"
+                style={{ width: `${Math.min(100, Math.max(0, score || 0))}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SkillList({ title, skills, note, tone = "neutral" }) {
+  const pillClass =
+    tone === "match"
+      ? "border-emerald-400/20 bg-emerald-400/[0.08] text-emerald-200"
+      : tone === "missing"
+        ? "border-amber-400/20 bg-amber-400/[0.06] text-amber-200"
+        : "border-white/[0.06] bg-white/[0.03] text-slate-300";
+
   return (
     <div className="min-w-0">
       <h3 className="text-[11px] font-semibold text-slate-300">{title}</h3>
       {note && <p className="mt-1 text-[10px] leading-4 text-slate-600">{note}</p>}
-      {skills?.length ? (
+      {Array.isArray(skills) && skills.length ? (
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {skills.map((skill, index) => (
             <li
-              className="max-w-full break-words rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-1 text-[10px] text-slate-300"
+              className={`max-w-full break-words rounded-md border px-2 py-1 text-[10px] ${pillClass}`}
               key={`${title}-${index}-${skill}`}
             >
               {skill}
@@ -105,7 +169,7 @@ function JobDetails({ details, loading, error, onRetry, onClose }) {
     return (
       <p className="mt-4 flex items-center gap-2 text-xs text-slate-500" role="status">
         <LoaderCircle className="animate-spin" size={14} />
-        Loading saved job details…
+        Loading job details…
       </p>
     );
   }
@@ -171,10 +235,14 @@ export default function JobRecommendationsPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const queryJobId = searchParams.get("job_id");
+  const [engine, setEngine] = useState("deterministic");
   const [resumes, setResumes] = useState([]);
   const [selectedResumeId, setSelectedResumeId] = useState("");
   const [resumeLoading, setResumeLoading] = useState(true);
   const [resumeError, setResumeError] = useState("");
+  const [profile, setProfile] = useState(null);
+  const [matchStatus, setMatchStatus] = useState("");
+  const [matchedAt, setMatchedAt] = useState(null);
   const [recommendations, setRecommendations] = useState([]);
   const [totalJobs, setTotalJobs] = useState(0);
   const [jobsEvaluated, setJobsEvaluated] = useState(0);
@@ -183,10 +251,15 @@ export default function JobRecommendationsPage() {
   const [nextOffset, setNextOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All recommendations");
+  const [minScore, setMinScore] = useState("0");
   const [locationFilter, setLocationFilter] = useState("");
+  const [experienceFilter, setExperienceFilter] = useState("");
+  const [skillFilter, setSkillFilter] = useState("");
+  const [employmentFilter, setEmploymentFilter] = useState("");
   const [sortBy, setSortBy] = useState("match");
   const [detailsId, setDetailsId] = useState(null);
   const [details, setDetails] = useState(null);
@@ -202,13 +275,14 @@ export default function JobRecommendationsPage() {
     setResumeError("");
     getResumes({ signal: controller.signal })
       .then((items) => {
-        setResumes(items);
+        const list = Array.isArray(items) ? items : [];
+        setResumes(list);
         setSelectedResumeId((current) => {
-          if (items.some((resume) => String(resume.id) === current)) {
+          if (list.some((resume) => String(resume.id) === current)) {
             return current;
           }
-          const primary = items.find((resume) => resume.is_primary);
-          return primary ? String(primary.id) : items.length ? String(items[0].id) : "";
+          const primary = list.find((resume) => resume.is_primary);
+          return primary ? String(primary.id) : list.length ? String(list[0].id) : "";
         });
       })
       .catch((requestError) => {
@@ -225,6 +299,7 @@ export default function JobRecommendationsPage() {
   useEffect(() => {
     if (!selectedResumeId) {
       setRecommendations([]);
+      setProfile(null);
       setTotalJobs(0);
       setJobsEvaluated(0);
       setSkippedJobs(0);
@@ -237,30 +312,42 @@ export default function JobRecommendationsPage() {
     setLoading(true);
     setLoadingMore(false);
     setError("");
-    setRecommendations([]);
-    setTotalJobs(0);
-    setJobsEvaluated(0);
-    setSkippedJobs(0);
-    setHasMore(false);
-    setNextOffset(0);
     setDetailsId(null);
     setDetails(null);
 
-    getRecommendations({
-      userId: user?.id,
-      resumeId: Number(selectedResumeId),
-      limit: PAGE_SIZE,
-      offset: 0,
-      signal: controller.signal,
-      forceRefresh: refreshKey > 0,
-    })
+    const request =
+      engine === "ai"
+        ? getRecommendations({
+            userId: user?.id,
+            resumeId: Number(selectedResumeId),
+            limit: 5,
+            offset: 0,
+            signal: controller.signal,
+            forceRefresh: refreshKey > 0,
+          })
+        : getMatchedRecommendations({
+            resumeId: Number(selectedResumeId),
+            limit: PAGE_SIZE,
+            offset: 0,
+            signal: controller.signal,
+          });
+
+    request
       .then((response) => {
-        setRecommendations(response.recommendations);
-        setTotalJobs(response.total_jobs);
-        setJobsEvaluated(response.jobs_evaluated);
-        setSkippedJobs(response.skipped_jobs);
-        setHasMore(response.has_more);
-        setNextOffset(response.offset + PAGE_SIZE);
+        setRecommendations(
+          Array.isArray(response.recommendations) ? response.recommendations : [],
+        );
+        setProfile(response.extracted_profile || null);
+        setMatchStatus(response.status || "completed");
+        setMatchedAt(response.matched_at || null);
+        setTotalJobs(response.total_jobs ?? 0);
+        setJobsEvaluated(response.jobs_evaluated ?? 0);
+        setSkippedJobs(response.skipped_jobs ?? 0);
+        setHasMore(Boolean(response.has_more));
+        setNextOffset((response.offset ?? 0) + (response.limit ?? PAGE_SIZE));
+        if (response.error) {
+          setError(response.error);
+        }
       })
       .catch((requestError) => {
         if (requestError?.code !== "ERR_CANCELED") {
@@ -275,7 +362,7 @@ export default function JobRecommendationsPage() {
       controller.abort();
       loadMoreController.current?.abort();
     };
-  }, [refreshKey, selectedResumeId, user?.id]);
+  }, [engine, refreshKey, selectedResumeId, user?.id]);
 
   const loadDetails = useCallback(async (jobId) => {
     setDetailsId(jobId);
@@ -291,15 +378,18 @@ export default function JobRecommendationsPage() {
     }
   }, []);
 
-  const openDetails = useCallback(async (jobId) => {
-    if (detailsId === jobId) {
-      setDetailsId(null);
-      setDetails(null);
-      setDetailsError("");
-      return;
-    }
-    await loadDetails(jobId);
-  }, [detailsId, loadDetails]);
+  const openDetails = useCallback(
+    async (jobId) => {
+      if (detailsId === jobId) {
+        setDetailsId(null);
+        setDetails(null);
+        setDetailsError("");
+        return;
+      }
+      await loadDetails(jobId);
+    },
+    [detailsId, loadDetails],
+  );
 
   useEffect(() => {
     const requestedId = Number(queryJobId);
@@ -317,25 +407,47 @@ export default function JobRecommendationsPage() {
 
   const availableLocations = useMemo(
     () =>
-      [...new Set(recommendations.map((job) => job.location).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b)),
+      [...new Set(recommendations.map((job) => job.location).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
     [recommendations],
   );
 
   const visibleRecommendations = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
+    const skillQuery = skillFilter.trim().toLocaleLowerCase();
+    const expQuery = experienceFilter.trim().toLocaleLowerCase();
+    const empQuery = employmentFilter.trim().toLocaleLowerCase();
+    const minimum = Number(minScore) || 0;
+
     return recommendations
       .filter((job) => {
-        const matchesSearch = `${job.title} ${job.company}`
-          .toLocaleLowerCase()
-          .includes(normalized);
-        const matchesCategory =
-          category === "All recommendations" ||
-          categoryFor(job.match_score) === category;
+        const matchesSearch =
+          !normalized ||
+          `${job.title} ${job.company}`.toLocaleLowerCase().includes(normalized);
+        const matchesScore = job.match_score >= minimum;
         const matchesLocation =
-          locationFilter === "" ||
-          job.location === locationFilter;
-        return matchesSearch && matchesCategory && matchesLocation;
+          !locationFilter || job.location === locationFilter;
+        const matchesExp =
+          !expQuery ||
+          (job.experience_level || "").toLocaleLowerCase().includes(expQuery);
+        const matchesEmp =
+          !empQuery ||
+          (job.employment_type || "").toLocaleLowerCase() === empQuery;
+        const matchesSkill =
+          !skillQuery ||
+          [...(job.matching_skills || []), ...(job.required_skills || [])]
+            .join(" ")
+            .toLocaleLowerCase()
+            .includes(skillQuery);
+        return (
+          matchesSearch &&
+          matchesScore &&
+          matchesLocation &&
+          matchesExp &&
+          matchesEmp &&
+          matchesSkill
+        );
       })
       .sort((a, b) =>
         sortBy === "alphabetical"
@@ -344,7 +456,16 @@ export default function JobRecommendationsPage() {
             a.title.localeCompare(b.title) ||
             a.job_id - b.job_id,
       );
-  }, [category, locationFilter, recommendations, search, sortBy]);
+  }, [
+    employmentFilter,
+    experienceFilter,
+    locationFilter,
+    minScore,
+    recommendations,
+    search,
+    skillFilter,
+    sortBy,
+  ]);
 
   const strongCount = recommendations.filter(
     (job) => job.match_score >= STRONG_MATCH_MIN,
@@ -361,23 +482,31 @@ export default function JobRecommendationsPage() {
     setLoadingMore(true);
     setError("");
     try {
-      const response = await getRecommendations({
-        userId: user?.id,
-        resumeId: Number(selectedResumeId),
-        limit: PAGE_SIZE,
-        offset: nextOffset,
-        signal: controller.signal,
-      });
+      const response =
+        engine === "ai"
+          ? await getRecommendations({
+              userId: user?.id,
+              resumeId: Number(selectedResumeId),
+              limit: 5,
+              offset: nextOffset,
+              signal: controller.signal,
+            })
+          : await getMatchedRecommendations({
+              resumeId: Number(selectedResumeId),
+              limit: PAGE_SIZE,
+              offset: nextOffset,
+              signal: controller.signal,
+            });
       setRecommendations((current) => [
         ...current,
-        ...response.recommendations.filter(
+        ...(response.recommendations || []).filter(
           (item) => !current.some((existing) => existing.job_id === item.job_id),
         ),
       ]);
-      setJobsEvaluated((current) => current + response.jobs_evaluated);
-      setSkippedJobs((current) => current + response.skipped_jobs);
-      setHasMore(response.has_more);
-      setNextOffset(response.offset + PAGE_SIZE);
+      setJobsEvaluated((current) => current + (response.jobs_evaluated ?? 0));
+      setSkippedJobs((current) => current + (response.skipped_jobs ?? 0));
+      setHasMore(Boolean(response.has_more));
+      setNextOffset((response.offset ?? nextOffset) + (response.limit ?? PAGE_SIZE));
     } catch (requestError) {
       if (requestError?.code !== "ERR_CANCELED") {
         setError(getErrorMessage(requestError));
@@ -390,9 +519,28 @@ export default function JobRecommendationsPage() {
     }
   }
 
-  function refreshRecommendations() {
+  async function handleRefreshMatches() {
+    if (!selectedResumeId || refreshing) return;
     setError("");
-    setRefreshKey((current) => current + 1);
+    setNotice("");
+    if (engine === "ai") {
+      setRefreshKey((current) => current + 1);
+      return;
+    }
+    setRefreshing(true);
+    try {
+      const res = await refreshResumeMatches({
+        resumeId: Number(selectedResumeId),
+      });
+      setNotice(
+        `Recommendations updated: ${res.matched_count} job(s) scored against your selected resume.`,
+      );
+      setRefreshKey((current) => current + 1);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   const selectedResume = resumes.find(
@@ -402,31 +550,54 @@ export default function JobRecommendationsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Personalized matching"
-        title="Recommended Jobs"
-        description="Compare your resume with saved job descriptions using the same evidence-based match assessment as Job Search."
+        eyebrow="Automatic resume-based matching"
+        title="Jobs Matched to Your Resume"
+        description="Deterministic, transparent skill and experience matching derived directly from your uploaded resume — plus optional AI deep analysis."
         action={
-          <button
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-[#11111a] px-3.5 text-xs font-medium text-slate-300 transition hover:bg-white/[0.04] disabled:opacity-50"
-            disabled={loading || loadingMore || resumeLoading || !selectedResumeId}
-            onClick={refreshRecommendations}
-            type="button"
-          >
-            {loading ? (
-              <LoaderCircle className="animate-spin" size={14} />
-            ) : (
-              <RefreshCw size={14} />
-            )}
-            Refresh recommendations
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-[#11111a] px-3.5 text-xs font-medium text-slate-300 transition hover:bg-white/[0.04]"
+              to="/job-search"
+            >
+              <Search size={14} />
+              Search All Jobs
+            </Link>
+            <button
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-violet-500 px-3.5 text-xs font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
+              disabled={loading || refreshing || resumeLoading || !selectedResumeId}
+              onClick={() => void handleRefreshMatches()}
+              type="button"
+            >
+              {loading || refreshing ? (
+                <LoaderCircle className="animate-spin" size={14} />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              Refresh matches
+            </button>
+          </div>
         }
       />
+
+      {notice && (
+        <p
+          className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] px-4 py-3 text-xs text-emerald-200"
+          role="status"
+        >
+          <CheckCircle2 size={14} />
+          {notice}
+        </p>
+      )}
 
       <section className="mb-5 grid gap-3 sm:grid-cols-3" aria-label="Recommendation summary">
         {[
           ["Jobs evaluated", loading ? "…" : jobsEvaluated, "text-violet-200"],
           ["Strong matches (80%+)", loading ? "…" : strongCount, "text-emerald-200"],
-          ["Best evaluated match", loading ? "…" : bestScore === null ? "—" : `${bestScore}%`, "text-blue-200"],
+          [
+            "Best match score",
+            loading ? "…" : bestScore === null ? "—" : `${bestScore}%`,
+            "text-blue-200",
+          ],
         ].map(([label, value, tone]) => (
           <article
             className="rounded-xl border border-white/[0.07] bg-[#11111a] px-4 py-3.5"
@@ -439,7 +610,7 @@ export default function JobRecommendationsPage() {
       </section>
 
       <section className="mb-5 rounded-2xl border border-white/[0.07] bg-[#11111a] p-4 sm:p-5">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
           <label className="min-w-0">
             <span className="mb-1.5 block text-[11px] font-medium text-slate-300">
               Resume used for matching
@@ -450,6 +621,7 @@ export default function JobRecommendationsPage() {
               onChange={(event) => {
                 setSelectedResumeId(event.target.value);
                 setError("");
+                setNotice("");
                 autoOpenedJob.current = null;
               }}
               value={selectedResumeId}
@@ -460,23 +632,87 @@ export default function JobRecommendationsPage() {
               {resumes.map((resume) => (
                 <option key={resume.id} value={resume.id}>
                   {resume.file_name}
+                  {resume.is_primary ? " (Primary)" : ""}
                 </option>
               ))}
             </select>
           </label>
+          <div className="flex rounded-lg border border-white/[0.08] bg-[#0b0b12] p-0.5 text-[11px]">
+            <button
+              className={`rounded-md px-3 py-1.5 font-medium transition ${
+                engine === "deterministic"
+                  ? "bg-violet-500 text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+              onClick={() => setEngine("deterministic")}
+              type="button"
+            >
+              Smart Match
+            </button>
+            <button
+              className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 font-medium transition ${
+                engine === "ai"
+                  ? "bg-violet-500 text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+              onClick={() => setEngine("ai")}
+              type="button"
+            >
+              <Sparkles size={12} />
+              AI Deep Match
+            </button>
+          </div>
           <Link
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-white/[0.08] px-3 text-xs text-slate-300 hover:bg-white/[0.04]"
             to="/resume-analyzer"
           >
             <FileSearch size={14} />
-            Resume Analyzer
+            Manage Resumes
           </Link>
         </div>
-        {selectedResume && (
-          <p className="mt-2 text-[10px] leading-4 text-slate-600">
-            Matching uses extracted text from {selectedResume.file_name}. A
-            separately saved resume analysis is not required.
-          </p>
+
+        {selectedResume && profile && engine === "deterministic" && (
+          <div className="mt-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-slate-200">
+                Extracted profile · {selectedResume.file_name}
+              </p>
+              <span className="text-[10px] text-slate-500">
+                Status: {matchStatus}
+                {matchedAt ? ` · Updated ${new Date(matchedAt).toLocaleString()}` : ""}
+              </span>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-[10px] text-slate-400">
+              {profile.experience_level && (
+                <span>Level: {profile.experience_level}</span>
+              )}
+              {profile.experience_years != null && (
+                <span>Experience: ~{profile.experience_years} yrs</span>
+              )}
+              {profile.education?.length > 0 && (
+                <span>Education: {profile.education.join(", ")}</span>
+              )}
+              {profile.suggested_roles?.length > 0 && (
+                <span>Target roles: {profile.suggested_roles.slice(0, 4).join(", ")}</span>
+              )}
+            </div>
+            {profile.technical_skills?.length > 0 ? (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {profile.technical_skills.slice(0, 18).map((skill) => (
+                  <span
+                    className="rounded-md border border-violet-400/20 bg-violet-400/[0.08] px-2 py-0.5 text-[10px] text-violet-200"
+                    key={skill}
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-[10px] text-amber-200">
+                No technical skills were detected in this PDF yet. Verify it contains selectable text.
+              </p>
+            )}
+          </div>
         )}
       </section>
 
@@ -507,11 +743,10 @@ export default function JobRecommendationsPage() {
         <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[#11111a] px-5 py-12 text-center">
           <FileSearch className="mx-auto text-slate-600" size={25} />
           <h2 className="mt-3 text-sm font-medium text-slate-200">
-            Upload a resume to get recommendations
+            Upload a resume to unlock automatic job matching
           </h2>
           <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-slate-500">
-            We compare extracted resume text with saved jobs. Your resume text is
-            processed by the backend and is not stored in browser storage.
+            Once uploaded, we extract your skills, experience level, and role focus automatically and score every job against your profile.
           </p>
           <Link
             className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-violet-500 px-3.5 text-xs font-semibold text-white hover:bg-violet-400"
@@ -529,7 +764,7 @@ export default function JobRecommendationsPage() {
           </p>
           <button
             className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-lg border border-rose-300/20 px-3 text-xs text-rose-100 hover:bg-rose-300/10"
-            onClick={refreshRecommendations}
+            onClick={() => void handleRefreshMatches()}
             type="button"
           >
             <RefreshCw size={13} />
@@ -540,11 +775,10 @@ export default function JobRecommendationsPage() {
         <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[#11111a] px-5 py-12 text-center">
           <BriefcaseBusiness className="mx-auto text-slate-600" size={25} />
           <h2 className="mt-3 text-sm font-medium text-slate-200">
-            No saved jobs to compare
+            No saved jobs to match yet
           </h2>
           <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-slate-500">
-            Save a job description in Job Search or use the permitted job
-            discovery workflow, then return to get a resume match.
+            Discover real jobs in Job Search or save a role description, and we’ll automatically rank them against your resume here.
           </p>
           <Link
             className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-violet-500 px-3.5 text-xs font-semibold text-white hover:bg-violet-400"
@@ -566,29 +800,25 @@ export default function JobRecommendationsPage() {
               <input
                 className="min-w-0 flex-1 bg-transparent text-[11px] text-slate-200 outline-none placeholder:text-slate-600"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search title or company"
+                placeholder="Role, title, or company"
                 value={search}
               />
             </label>
             <label>
-              <span className="sr-only">Match category</span>
+              <span className="sr-only">Minimum match score</span>
               <select
                 className="min-h-10 w-full rounded-lg border border-white/[0.08] bg-[#0b0b12] px-2.5 text-[11px] text-slate-300 outline-none"
-                onChange={(event) => setCategory(event.target.value)}
-                value={category}
+                onChange={(event) => setMinScore(event.target.value)}
+                value={minScore}
               >
-                {[
-                  "All recommendations",
-                  "Strong matches",
-                  "Good matches",
-                  "Other matches",
-                ].map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
+                <option value="0">Any match score</option>
+                <option value="40">40%+ match</option>
+                <option value="60">60%+ (Good & Strong)</option>
+                <option value="80">80%+ (Strong only)</option>
               </select>
             </label>
             <label>
-              <span className="sr-only">Filter by available location</span>
+              <span className="sr-only">Filter by location</span>
               <select
                 className="min-h-10 w-full rounded-lg border border-white/[0.08] bg-[#0b0b12] px-2.5 text-[11px] text-slate-300 outline-none"
                 onChange={(event) => setLocationFilter(event.target.value)}
@@ -613,156 +843,180 @@ export default function JobRecommendationsPage() {
                 <option value="alphabetical">Sort: Alphabetical</option>
               </select>
             </label>
+            <input
+              aria-label="Filter by skill"
+              className="min-h-9 rounded-lg border border-white/[0.08] bg-[#0b0b12] px-2.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-600"
+              onChange={(event) => setSkillFilter(event.target.value)}
+              placeholder="Filter by skill (e.g. Python)"
+              value={skillFilter}
+            />
+            <input
+              aria-label="Filter by experience"
+              className="min-h-9 rounded-lg border border-white/[0.08] bg-[#0b0b12] px-2.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-600"
+              onChange={(event) => setExperienceFilter(event.target.value)}
+              placeholder="Experience (e.g. Entry-level)"
+              value={experienceFilter}
+            />
+            <select
+              aria-label="Filter by employment type"
+              className="min-h-9 rounded-lg border border-white/[0.08] bg-[#0b0b12] px-2.5 text-[11px] text-slate-300 outline-none"
+              onChange={(event) => setEmploymentFilter(event.target.value)}
+              value={employmentFilter}
+            >
+              <option value="">All employment types</option>
+              <option value="full_time">Full-time</option>
+              <option value="part_time">Part-time</option>
+              <option value="internship">Internship</option>
+              <option value="contract">Contract</option>
+            </select>
+            <button
+              className="min-h-9 rounded-lg border border-white/[0.08] px-2.5 text-[11px] text-slate-400 hover:bg-white/[0.04] hover:text-white"
+              onClick={() => {
+                setSearch("");
+                setMinScore("0");
+                setLocationFilter("");
+                setExperienceFilter("");
+                setSkillFilter("");
+                setEmploymentFilter("");
+              }}
+              type="button"
+            >
+              Clear filters
+            </button>
           </section>
+
           {error && (
             <p className="mb-3 text-xs text-rose-300" role="alert">
               {error}
             </p>
           )}
 
-          <p className="mb-3 text-[10px] leading-4 text-slate-500">
-            Match categories: strong {STRONG_MATCH_MIN}% and above, good{" "}
-            {GOOD_MATCH_MIN}–{STRONG_MATCH_MIN - 1}%, other below{" "}
-            {GOOD_MATCH_MIN}%. These filters do not alter the backend score.
-            Match scores rank only the jobs evaluated so far.
-          </p>
-
           {visibleRecommendations.length ? (
             <section aria-label="Personalized job recommendations" className="space-y-3">
-              {visibleRecommendations.map((job) => (
-                <article
-                  className="min-w-0 rounded-2xl border border-white/[0.07] bg-[#11111a] p-4 sm:p-5"
-                  key={job.job_id}
-                >
-                  <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-400/10 text-violet-300">
-                      <BriefcaseBusiness size={17} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                        <div className="min-w-0">
-                          <h2 className="break-words text-sm font-semibold text-slate-100">
-                            {job.title}
-                          </h2>
-                          <p className="mt-1 break-words text-xs text-slate-400">
-                            {job.company}
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
-                            {job.location && (
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin size={11} /> {job.location}
-                              </span>
-                            )}
-                            <span>{categoryFor(job.match_score)}</span>
+              {visibleRecommendations.map((job) => {
+                const salary = formatSalary(job);
+                return (
+                  <article
+                    className="min-w-0 rounded-2xl border border-white/[0.07] bg-[#11111a] p-4 sm:p-5"
+                    key={job.job_id}
+                  >
+                    <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-400/10 text-violet-300">
+                        <BriefcaseBusiness size={17} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                          <div className="min-w-0">
+                            <h2 className="break-words text-sm font-semibold text-slate-100">
+                              {job.title}
+                            </h2>
+                            <p className="mt-1 break-words text-xs text-slate-400">
+                              {job.company}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                              {job.location && (
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin size={11} /> {job.location}
+                                </span>
+                              )}
+                              {job.experience_level && (
+                                <span>{job.experience_level}</span>
+                              )}
+                              {job.employment_type && (
+                                <span>{job.employment_type.replace("_", " ")}</span>
+                              )}
+                              {salary && <span>{salary}</span>}
+                              <span>{categoryFor(job.match_score)}</span>
+                            </div>
                           </div>
+                          <ScoreRing value={job.match_score} />
                         </div>
-                        <ScoreRing value={job.match_score} />
-                      </div>
 
-                      <p className="mt-3 text-xs leading-5 text-slate-400">
-                        {job.explanation}
-                      </p>
-                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        <SkillList
-                          skills={job.matching_skills}
-                          title="Matching skills"
-                        />
-                        <SkillList
-                          note="Not detected in the available resume data; this does not prove the skill is absent."
-                          skills={job.missing_skills}
-                          title="Job skills not detected"
-                        />
-                      </div>
-                      <p className="mt-3 text-[11px] text-slate-400">
-                        Experience relevance:{" "}
-                        <span className="font-medium text-slate-200">
-                          {job.experience_relevance}/100
-                        </span>
-                      </p>
-                      <div className="mt-4">
-                        <SkillList
-                          skills={job.relevant_experience}
-                          title="Relevant experience cited"
-                        />
-                      </div>
-                      {(job.strengths?.length > 0 ||
-                        job.weaknesses?.length > 0) && (
+                        <p className="mt-3 text-xs leading-5 text-slate-300">
+                          {job.explanation}
+                        </p>
+
+                        <BreakdownBars breakdown={job.breakdown} />
+
                         <div className="mt-4 grid gap-4 sm:grid-cols-2">
                           <SkillList
-                            skills={job.strengths}
-                            title="Assessment strengths"
+                            skills={job.matching_skills}
+                            title="Matching skills"
+                            tone="match"
                           />
                           <SkillList
-                            skills={job.weaknesses}
-                            title="Areas to review"
+                            note="Not detected in the uploaded resume text."
+                            skills={job.missing_skills}
+                            title="Missing / undetected skills"
+                            tone="missing"
                           />
                         </div>
-                      )}
 
-                      {job.learning_suggestions?.length > 0 && (
-                        <div className="mt-4 rounded-xl border border-amber-300/10 bg-amber-300/[0.03] p-3">
-                          <h3 className="flex items-center gap-2 text-[11px] font-semibold text-amber-100/90">
-                            <BookOpenCheck size={13} />
-                            Optional learning ideas
-                          </h3>
-                          <ul className="mt-2 space-y-1.5">
-                            {job.learning_suggestions.map((suggestion, index) => (
-                              <li
-                                className="text-[10px] leading-4 text-slate-400"
-                                key={`${job.job_id}-learning-${index}`}
-                              >
-                                {suggestion}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                        {job.learning_suggestions?.length > 0 && (
+                          <div className="mt-4 rounded-xl border border-amber-300/10 bg-amber-300/[0.03] p-3">
+                            <h3 className="flex items-center gap-2 text-[11px] font-semibold text-amber-100/90">
+                              <BookOpenCheck size={13} />
+                              Next steps to strengthen your match
+                            </h3>
+                            <ul className="mt-2 space-y-1.5">
+                              {job.learning_suggestions.map((suggestion, index) => (
+                                <li
+                                  className="text-[10px] leading-4 text-slate-400"
+                                  key={`${job.job_id}-learning-${index}`}
+                                >
+                                  {suggestion}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
 
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <button
-                          aria-expanded={detailsId === job.job_id}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-violet-500 px-3 text-[11px] font-semibold text-white hover:bg-violet-400"
-                          onClick={() => void openDetails(job.job_id)}
-                          type="button"
-                        >
-                          <FileSearch size={13} />
-                          {detailsId === job.job_id ? "Hide details" : "View details"}
-                        </button>
-                        <Link
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-[11px] text-slate-300 hover:bg-white/[0.04]"
-                          to="/applications"
-                        >
-                          <Target size={13} />
-                          Tracker: {job.application_status}
-                        </Link>
-                        {job.job_url && (
-                          <a
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-[11px] text-slate-400 hover:text-white"
-                            href={job.job_url}
-                            rel="noreferrer"
-                            target="_blank"
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <button
+                            aria-expanded={detailsId === job.job_id}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-violet-500 px-3 text-[11px] font-semibold text-white hover:bg-violet-400"
+                            onClick={() => void openDetails(job.job_id)}
+                            type="button"
                           >
-                            Original listing <ExternalLink size={12} />
-                          </a>
+                            <FileSearch size={13} />
+                            {detailsId === job.job_id ? "Hide details" : "View details"}
+                          </button>
+                          <Link
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-[11px] text-slate-300 hover:bg-white/[0.04]"
+                            to="/applications"
+                          >
+                            <Target size={13} />
+                            Tracker: {job.application_status}
+                          </Link>
+                          {job.job_url && (
+                            <a
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 text-[11px] text-slate-400 hover:text-white"
+                              href={job.job_url}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              Original listing <ExternalLink size={12} />
+                            </a>
+                          )}
+                        </div>
+
+                        {detailsId === job.job_id && (
+                          <JobDetails
+                            details={details}
+                            error={detailsError}
+                            loading={detailsLoading}
+                            onClose={() => {
+                              setDetailsId(null);
+                              setDetails(null);
+                            }}
+                            onRetry={() => void loadDetails(job.job_id)}
+                          />
                         )}
                       </div>
-
-                      {detailsId === job.job_id && (
-                        <JobDetails
-                          details={details}
-                          error={detailsError}
-                          loading={detailsLoading}
-                          onClose={() => {
-                            setDetailsId(null);
-                            setDetails(null);
-                          }}
-                          onRetry={() => void loadDetails(job.job_id)}
-                        />
-                      )}
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </section>
           ) : recommendations.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/[0.1] bg-[#11111a] px-5 py-12 text-center">
@@ -777,7 +1031,7 @@ export default function JobRecommendationsPage() {
               </p>
               <button
                 className="mt-4 inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/[0.08] px-3 text-xs text-slate-300 hover:bg-white/[0.04]"
-                onClick={refreshRecommendations}
+                onClick={() => void handleRefreshMatches()}
                 type="button"
               >
                 <RefreshCw size={13} />
@@ -786,7 +1040,7 @@ export default function JobRecommendationsPage() {
             </div>
           ) : (
             <div className="rounded-xl border border-white/[0.07] bg-[#11111a] px-4 py-8 text-center text-xs text-slate-500">
-              No loaded jobs match these filters. Change the filters or load the next page.
+              No loaded jobs match these filters. Clear or adjust filters to view more.
             </div>
           )}
 
@@ -798,25 +1052,13 @@ export default function JobRecommendationsPage() {
                 onClick={() => void loadMore()}
                 type="button"
               >
-                {loadingMore ? (
+                {loadingMore && (
                   <LoaderCircle className="animate-spin" size={14} />
-                ) : (
-                  <ChevronDown size={14} />
                 )}
-                {loadingMore ? "Evaluating next jobs…" : "Evaluate next jobs"}
+                {loadingMore ? "Loading more…" : "Load more matches"}
               </button>
-              <p className="text-[10px] text-slate-600">
-                {jobsEvaluated} evaluated from {totalJobs} saved jobs
-              </p>
-              {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
             </div>
           )}
-
-          <p className="mt-5 text-[10px] leading-4 text-slate-600">
-            Each score is calculated by the backend using 70% required-skill
-            coverage and 30% experience relevance. These recommendations use
-            only your saved jobs and are not job applications.
-          </p>
         </>
       )}
     </>

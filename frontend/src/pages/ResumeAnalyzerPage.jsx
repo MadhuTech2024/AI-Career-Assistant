@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useBlocker } from "react-router-dom";
+import { Link, useBlocker } from "react-router-dom";
 import PageHeader from "../components/PageHeader.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import ResumeAnalysisResults from "../components/resume/ResumeAnalysisResults.jsx";
@@ -739,15 +739,23 @@ export default function ResumeAnalyzerPage() {
             )}
             {uploadNotice && (
               <div
-                className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.04] px-3 py-2.5 text-xs text-emerald-200"
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/15 bg-emerald-400/[0.04] px-3 py-2.5 text-xs text-emerald-200"
                 role="status"
               >
-                <CheckCircle2
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0"
-                  size={14}
-                />
-                <span>{uploadNotice}</span>
+                <div className="flex items-start gap-2">
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="mt-0.5 shrink-0"
+                    size={14}
+                  />
+                  <span>{uploadNotice}</span>
+                </div>
+                <Link
+                  className="font-semibold underline underline-offset-2 hover:text-white"
+                  to="/job-recommendations"
+                >
+                  View Matched Jobs
+                </Link>
               </div>
             )}
             {uploading && (

@@ -477,10 +477,13 @@ export default function DashboardPage() {
       setData(await getDashboardSummary({ signal }));
     } catch (requestError) {
       if (requestError?.code !== "ERR_CANCELED") {
+        const status = requestError?.response?.status;
         setError(
-          requestError?.response?.status === 401
+          status === 401
             ? "Your session expired. Sign in again to continue."
-            : "Your dashboard could not be loaded. Check your connection and retry.",
+            : status >= 500
+              ? "The backend service could not load your dashboard right now. Please retry shortly."
+              : "Your dashboard could not be loaded. Check your connection and retry.",
         );
       }
     } finally {

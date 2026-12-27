@@ -370,6 +370,13 @@ export default function JobDiscoveryPanel({
         </div>
         <nav aria-label="Job search sections" className="flex flex-wrap gap-2">
           <button
+            className="min-h-9 rounded-lg border border-violet-400/25 bg-violet-400/[0.08] px-3 text-[11px] font-medium text-violet-200 hover:bg-violet-400/[0.15]"
+            onClick={() => navigate("/job-recommendations")}
+            type="button"
+          >
+            Jobs Matched to My Resume
+          </button>
+          <button
             aria-current={activeTab === "discover" ? "page" : undefined}
             className={`min-h-9 rounded-lg px-3 text-[11px] ${
               activeTab === "discover"
@@ -379,7 +386,7 @@ export default function JobDiscoveryPanel({
             onClick={() => onTabChange("discover")}
             type="button"
           >
-            Discover Jobs
+            Search All Jobs
           </button>
           <button
             aria-current={activeTab === "saved" ? "page" : undefined}

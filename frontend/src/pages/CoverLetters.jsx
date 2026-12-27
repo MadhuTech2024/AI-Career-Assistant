@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Clipboard,
+  Download,
   ExternalLink,
   FileText,
   LoaderCircle,
@@ -104,26 +105,41 @@ export default function CoverLettersPage() {
     }
   }, []);
 
-  useEffect(() => {
+  const loadLists = useCallback(() => {
     let active = true;
+    setResumeLoading(true);
+    setResumeError("");
+    setJobsLoading(true);
+    setJobsError("");
 
     api
       .get("/resumes/")
       .then(({ data }) => {
-        if (active) {
-          setResumes(data.resumes);
-          const primary = data.resumes.find((resume) => resume.is_primary);
-          setSelectedResumeId(
-            primary
-              ? String(primary.id)
-              : data.resumes.length
-                ? String(data.resumes[0].id)
-                : "",
+        if (!active) return;
+        if (!Array.isArray(data?.resumes)) {
+          setResumes([]);
+          setSelectedResumeId("");
+          setResumeError(
+            "Received an unexpected response while loading resumes. Please retry.",
           );
+          return;
         }
+        const resumeList = data.resumes;
+        setResumes(resumeList);
+        const primary = resumeList.find((resume) => resume?.is_primary);
+        setSelectedResumeId(
+          primary
+            ? String(primary.id)
+            : resumeList.length
+              ? String(resumeList[0].id)
+              : "",
+        );
       })
       .catch((error) => {
-        if (active) setResumeError(getErrorMessage(error, "list"));
+        if (active) {
+          setResumes([]);
+          setResumeError(getErrorMessage(error, "list"));
+        }
       })
       .finally(() => {
         if (active) setResumeLoading(false);
@@ -132,24 +148,40 @@ export default function CoverLettersPage() {
     api
       .get("/jobs/")
       .then(({ data }) => {
-        if (active) setJobs(data.jobs);
+        if (!active) return;
+        if (!Array.isArray(data?.jobs)) {
+          setJobs([]);
+          setJobsError(
+            "Received an unexpected response while loading saved jobs. Please retry.",
+          );
+          return;
+        }
+        setJobs(data.jobs);
       })
       .catch((error) => {
-        if (active) setJobsError(getErrorMessage(error, "list"));
+        if (active) {
+          setJobs([]);
+          setJobsError(getErrorMessage(error, "list"));
+        }
       })
       .finally(() => {
         if (active) setJobsLoading(false);
       });
 
-    void refreshGmailStatus();
-
     return () => {
       active = false;
     };
-  }, [refreshGmailStatus]);
+  }, []);
 
-  const selectedJob = jobs.find(
-    (job) => String(job.id) === selectedJobId,
+  useEffect(() => {
+    const cleanup = loadLists();
+    void refreshGmailStatus();
+    return cleanup;
+  }, [loadLists, refreshGmailStatus]);
+
+  const safeJobs = Array.isArray(jobs) ? jobs : [];
+  const selectedJob = safeJobs.find(
+    (job) => String(job?.id) === selectedJobId,
   );
   const canGenerate =
     Boolean(selectedResumeId && selectedJobId) &&
@@ -226,6 +258,23 @@ export default function CoverLettersPage() {
         message: "Clipboard access is unavailable in this browser.",
       });
     }
+  }
+
+  function handleDownload() {
+    if (!coverLetter) return;
+    const blob = new Blob([coverLetter], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const safeName = `${generated?.company || "cover-letter"}-${generated?.job_title || "role"}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    anchor.href = url;
+    anchor.download = `${safeName || "cover-letter"}.txt`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function handleCreateDraft(event) {
@@ -332,9 +381,17 @@ export default function CoverLettersPage() {
               Loading your resumes…
             </div>
           ) : resumeError ? (
-            <p className="rounded-lg border border-rose-400/15 bg-rose-400/[0.04] px-3 py-2 text-xs text-rose-200" role="alert">
-              {resumeError}
-            </p>
+            <div className="rounded-lg border border-rose-400/15 bg-rose-400/[0.04] px-3 py-2 text-xs text-rose-200" role="alert">
+              <p>{resumeError}</p>
+              <button
+                className="mt-2 inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+                onClick={() => loadLists()}
+                type="button"
+              >
+                <RefreshCw aria-hidden="true" size={12} />
+                Retry loading resumes
+              </button>
+            </div>
           ) : resumes.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-center">
               <p className="text-xs text-slate-300">You haven’t uploaded a resume yet.</p>
@@ -398,9 +455,17 @@ export default function CoverLettersPage() {
               Loading your saved jobs…
             </div>
           ) : jobsError ? (
-            <p className="rounded-lg border border-rose-400/15 bg-rose-400/[0.04] px-3 py-2 text-xs text-rose-200" role="alert">
-              {jobsError}
-            </p>
+            <div className="rounded-lg border border-rose-400/15 bg-rose-400/[0.04] px-3 py-2 text-xs text-rose-200" role="alert">
+              <p>{jobsError}</p>
+              <button
+                className="mt-2 inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+                onClick={() => loadLists()}
+                type="button"
+              >
+                <RefreshCw aria-hidden="true" size={12} />
+                Retry loading jobs
+              </button>
+            </div>
           ) : jobs.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-center">
               <p className="text-xs text-slate-300">You don’t have any saved jobs yet.</p>
@@ -428,7 +493,9 @@ export default function CoverLettersPage() {
                   }
                   const jobId = event.target.value;
                   setSelectedJobId(jobId);
-                  setSubject(getSubject(jobs.find((job) => String(job.id) === jobId)));
+                  setSubject(
+                    getSubject(safeJobs.find((job) => String(job?.id) === jobId)),
+                  );
                   setGenerated(null);
                   setCoverLetter("");
                   setDraftResult(null);
@@ -500,6 +567,15 @@ export default function CoverLettersPage() {
                 >
                   <Clipboard aria-hidden="true" size={14} />
                   Copy
+                </button>
+                <button
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/[0.04] disabled:opacity-50"
+                  disabled={!coverLetter}
+                  onClick={handleDownload}
+                  type="button"
+                >
+                  <Download aria-hidden="true" size={14} />
+                  Download
                 </button>
                 <button
                   className="inline-flex items-center gap-2 rounded-lg border border-violet-400/20 bg-violet-400/[0.06] px-3 py-2 text-xs font-medium text-violet-200 transition hover:bg-violet-400/[0.12] disabled:opacity-50"

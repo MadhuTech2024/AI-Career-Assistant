@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -33,6 +34,7 @@ from app.schemas.resumes import (
     ResumeAnalysisSummary,
 )
 from app.services.gemini import GeminiAnalysisError, analyze_resume_text
+from app.services.resume_matcher import trigger_background_resume_match
 from app.services.resumes import (
     ResumeUploadError,
     create_resume,
@@ -113,12 +115,20 @@ def _upload(
 def upload_resume(
     user: AuthenticatedUser,
     db: DatabaseSession,
+    background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(...)],
 ) -> ResumeDetailResponse:
     try:
-        return _upload(file, user, db)
+        result = _upload(file, user, db)
     except ResumeUploadError as exc:
         _raise_upload_error(exc)
+    if result.extraction_status == "extracted":
+        background_tasks.add_task(
+            trigger_background_resume_match,
+            user.id,
+            result.id,
+        )
+    return result
 
 
 @router.post(
@@ -130,12 +140,20 @@ def upload_resume_version(
     resume_id: int,
     user: AuthenticatedUser,
     db: DatabaseSession,
+    background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(...)],
 ) -> ResumeDetailResponse:
     try:
-        return _upload(file, user, db, version_of_resume_id=resume_id)
+        result = _upload(file, user, db, version_of_resume_id=resume_id)
     except ResumeUploadError as exc:
         _raise_upload_error(exc)
+    if result.extraction_status == "extracted":
+        background_tasks.add_task(
+            trigger_background_resume_match,
+            user.id,
+            result.id,
+        )
+    return result
 
 
 @router.get("/", response_model=ResumeListResponse)
@@ -207,11 +225,17 @@ def mark_primary_resume(
     resume_id: int,
     user: AuthenticatedUser,
     db: DatabaseSession,
+    background_tasks: BackgroundTasks,
 ) -> ResumePrimaryResponse:
     try:
         resume = set_primary_resume(db, user.id, resume_id)
     except ResumeUploadError as exc:
         _raise_upload_error(exc)
+    background_tasks.add_task(
+        trigger_background_resume_match,
+        user.id,
+        resume.id,
+    )
     return ResumePrimaryResponse(
         message="Primary resume updated.",
         resume_id=resume.id,

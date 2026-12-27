@@ -83,8 +83,21 @@ api.interceptors.response.use(
             });
         }
         return refreshPromise
-          .then(() => api(config))
-          .catch(() => Promise.reject(error));
+          .then((refreshResponse) => {
+            const newToken = refreshResponse?.data?.access_token;
+            if (typeof newToken === "string" && newToken.length > 0) {
+              api.setAccessToken(newToken);
+              config.headers = config.headers || {};
+              config.headers.Authorization = `Bearer ${newToken}`;
+            } else if (config.headers?.Authorization) {
+              delete config.headers.Authorization;
+            }
+            return api(config);
+          })
+          .catch(() => {
+            api.clearAccessToken();
+            return Promise.reject(error);
+          });
       }
     }
     if (

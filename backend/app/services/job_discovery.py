@@ -335,10 +335,38 @@ def _apply_resume_match(
     analyses = get_latest_resume_analyses(db, user_id, [resume.id])
     record = analyses.get(resume.id)
     if record is None:
-        for job in jobs:
-            job.match_explanation = (
-                "No saved resume analysis is available; request analysis before comparing skills."
-            )
+        from app.services.resume_matcher import (
+            _load_profile_for_resume,
+            score_job_against_profile,
+        )
+        from app.core.config import get_settings
+
+        profile, _ = _load_profile_for_resume(db, user_id, resume, get_settings())
+        if profile.get("technical_skills"):
+            for job in jobs:
+                scored = score_job_against_profile(
+                    profile,
+                    title=job.title,
+                    company=job.company,
+                    description=job.description,
+                    location=job.location,
+                    explicit_skills=job.skills,
+                    experience_level=job.experience_level,
+                    employment_type=job.employment_type,
+                    work_mode=job.work_mode,
+                )
+                job.match_score = scored["match_score"]
+                job.matching_skills = scored["matching_skills"]
+                job.missing_skills = scored["missing_skills"]
+                job.relevant_resume_highlights = list(scored["matching_skills"])
+                job.experience_compatibility = scored["experience_compatibility"]
+                job.match_explanation = scored["explanation"]
+        else:
+            for job in jobs:
+                job.match_explanation = (
+                    "No saved resume analysis or extractable skills are available yet; "
+                    "upload a text-based PDF or run analysis to compute match scores."
+                )
         return resume.id
     analysis = ResumeAnalysis.model_validate(record.analysis_json)
     resume_skills = {skill.casefold(): skill for skill in analysis.technical_skills}
