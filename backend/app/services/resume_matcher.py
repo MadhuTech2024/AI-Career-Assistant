@@ -108,6 +108,24 @@ SKILL_PATTERNS: dict[str, str] = {
     "RabbitMQ": r"\brabbitmq\b",
     "Kafka": r"\bkafka\b",
     "Celery": r"\bcelery\b",
+    "Figma": r"\bfigma\b",
+    "Sketch": r"\bsketch\b",
+    "Adobe XD": r"\badobe\s*xd\b",
+    "Wireframing": r"\bwirefram(?:e|es|ing)\b",
+    "Prototyping": r"\bprototyp(?:e|es|ing)\b",
+    "User Research": r"\buser research\b|\bux research\b",
+    "Design Systems": r"\bdesign systems?\b",
+    "UX Design": r"\bux(?:\s+design)?\b|\buser experience\b",
+    "UI Design": r"\bui(?:\s+design)?\b|\buser interface\b",
+    "Product Design": r"\bproduct design(?:er)?\b",
+    "Usability Testing": r"\busability testing\b",
+    "Information Architecture": r"\binformation architecture\b",
+    "Interaction Design": r"\binteraction design\b",
+    "Accessibility": r"\baccessibility\b|\bwcag\b|\ba11y\b",
+    "Framer": r"\bframer\b",
+    "Miro": r"\bmiro\b",
+    "Webflow": r"\bwebflow\b",
+    "Visual Design": r"\bvisual design\b",
 }
 
 SOFT_SKILL_PATTERNS: dict[str, str] = {
@@ -135,6 +153,9 @@ ROLE_SKILL_HINTS: dict[str, set[str]] = {
     "Data Analyst": {"SQL", "Python", "Pandas", "NumPy", "Data Analysis", "Power BI", "Tableau"},
     "DevOps Engineer": {"Docker", "Kubernetes", "AWS", "Azure", "GCP", "Terraform", "CI/CD", "Linux"},
     "QA Automation Engineer": {"Playwright", "Selenium", "Pytest", "Jest", "Vitest"},
+    "Product Designer": {"Product Design", "Figma", "UX Design", "UI Design", "Prototyping", "Wireframing", "Design Systems", "User Research"},
+    "UX Designer": {"UX Design", "User Research", "Wireframing", "Prototyping", "Usability Testing", "Information Architecture", "Figma"},
+    "UI Designer": {"UI Design", "Figma", "Design Systems", "Visual Design", "Interaction Design", "Prototyping"},
 }
 
 EDUCATION_PATTERNS: list[tuple[str, str]] = [

@@ -62,11 +62,14 @@ The request includes available_selections booleans. resume_analysis and
 career_recommendation require resume_selected=true; resume_matching requires
 both resume_selected=true and job_selected=true. If a required selection is
 missing, select answer and ask the user to select it; do not plan the tool.
-For external job discovery, extract one or more role keywords, plus location,
-experience level, and skills only when the user supplied them; use the bounded
-defaults otherwise. For saved-job search, return a concise search_query. For
-general questions or when required selections are missing, provide a concise
-helpful answer or ask which item to select. Return only schema-valid JSON."""
+For external job discovery, extract one or more explicit role keywords directly
+from the user's current request (do NOT replace them with resume roles), set
+work_mode to "remote", "hybrid", or "onsite" when the user specifies one, and
+include location, experience level, and skills only when the user explicitly
+supplied them; use the bounded defaults otherwise. For saved-job search, return
+a concise search_query. For general questions or when required selections are
+missing, provide a concise helpful answer or ask which item to select. Return
+only schema-valid JSON."""
 
 
 class GeminiAnalysisError(Exception):
@@ -728,9 +731,17 @@ def generate_cover_letter(
                 isinstance(exc, httpx.TransportError)
                 or status_code in (429, 503, 504)
             )
+            can_fallback_model = (
+                client is None
+                and model_index + 1 < len(cover_letter_models)
+                and (
+                    _is_model_fallback_error(exc)
+                    or status_code == 429
+                )
+            )
             delay = (
-                _cover_letter_retry_delay(exc, attempt)
-                if retryable and attempt < COVER_LETTER_MAX_ATTEMPTS
+                (0.0 if status_code == 429 and can_fallback_model else _cover_letter_retry_delay(exc, attempt))
+                if (retryable or can_fallback_model) and attempt < COVER_LETTER_MAX_ATTEMPTS
                 else None
             )
             retry_decision = "retry" if delay is not None else "stop"
@@ -785,9 +796,21 @@ def generate_cover_letter(
                     ),
                 )
                 raise provider_error from None
-            if _is_model_fallback_error(exc) and model_index + 1 < len(cover_letter_models):
+            if (
+                client is None
+                and (_is_model_fallback_error(exc) or status_code == 429)
+                and model_index + 1 < len(cover_letter_models)
+            ):
+                logger.warning(
+                    "Gemini cover-letter falling back from model=%s to model=%s "
+                    "(http_status=%s).",
+                    attempt_model,
+                    cover_letter_models[model_index + 1],
+                    status_code if status_code is not None else "unavailable",
+                )
                 model_index += 1
-            time.sleep(delay)
+            if delay > 0:
+                time.sleep(delay)
         except ValidationError:
             elapsed_ms = round(
                 (time.perf_counter() - attempt_started_at) * 1000,

@@ -268,6 +268,11 @@ function ToolResult({ tool, result }) {
                 No approved public job boards are configured.
               </span>
             )}
+            {result?.status === "failed" && (
+              <span className="text-rose-200">
+                Public job sources could not be reached right now.
+              </span>
+            )}
           </div>
           {Array.isArray(result?.results) && result.results.length > 0 && (
             <div className="mt-3 space-y-2 border-t border-white/[0.05] pt-3">
@@ -276,16 +281,27 @@ function ToolResult({ tool, result }) {
                   className="break-words text-[11px] leading-5 text-slate-300"
                   key={job.saved_job_id || `${job.title}-${index}`}
                 >
-                  <span className="font-medium text-slate-200">
-                    {job.title}
-                  </span>
-                  {job.company ? ` · ${job.company}` : ""}
-                  {job.location ? ` · ${job.location}` : ""}
-                  {job.saved_job_id
-                    ? job.duplicate
-                      ? " · already saved"
-                      : " · saved to your jobs"
-                    : ""}
+                  <div>
+                    <span className="font-medium text-slate-200">
+                      {job.title}
+                    </span>
+                    {job.company ? ` · ${job.company}` : ""}
+                    {job.location ? ` · ${job.location}` : ""}
+                    {typeof job.match_score === "number"
+                      ? ` · ${job.match_score}% match`
+                      : ""}
+                    {job.provider ? ` · ${job.provider}` : ""}
+                    {job.saved_job_id
+                      ? job.duplicate
+                        ? " · already saved"
+                        : " · saved to your jobs"
+                      : ""}
+                  </div>
+                  {Array.isArray(job.missing_skills) && job.missing_skills.length > 0 && (
+                    <p className="text-[10px] text-amber-200/80">
+                      Missing skills: {job.missing_skills.slice(0, 6).join(", ")}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

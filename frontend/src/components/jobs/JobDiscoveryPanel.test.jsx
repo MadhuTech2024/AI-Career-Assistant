@@ -62,4 +62,47 @@ describe("JobDiscoveryPanel resume matching", () => {
       }),
     );
   });
+
+  it("prioritizes explicit remote Product Designer query over resume suggested role and reports source errors", async () => {
+    const user = userEvent.setup();
+    discoveryApi.searchDiscoveredJobs.mockResolvedValue({
+      jobs: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
+      fetched_at: "2030-01-01T00:00:00Z",
+      providers: [
+        {
+          provider: "himalayas",
+          display_name: "Himalayas",
+          integration_type: "public_api",
+          status: "error",
+          supports_live_results: false,
+        },
+      ],
+      external_searches: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <JobDiscoveryPanel activeTab="discover" onTabChange={() => {}} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Match scores use Python, FastAPI/)).toBeTruthy();
+    await user.type(screen.getByLabelText("Job title or keywords"), "Product Designer");
+    await user.click(screen.getByLabelText("Remote"));
+    await user.click(screen.getByRole("button", { name: "Search jobs" }));
+
+    expect(discoveryApi.searchDiscoveredJobs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keywords: "Product Designer",
+        work_modes: ["remote"],
+        resume_id: 12,
+      }),
+    );
+    expect(
+      await screen.findByText(/One or more public job sources could not be reached right now/),
+    ).toBeTruthy();
+  });
 });

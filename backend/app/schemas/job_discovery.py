@@ -13,6 +13,10 @@ from pydantic import (
 from app.core.application_status import ApplicationStatus
 
 JobProvider = Literal[
+    "himalayas",
+    "jobicy",
+    "remotive",
+    "arbeitnow",
     "greenhouse",
     "lever",
     "ashby",
@@ -57,6 +61,10 @@ class JobSearchRequest(BaseModel):
     work_modes: list[WorkMode] = Field(default_factory=list, max_length=3)
     sources: list[JobProvider] = Field(
         default_factory=lambda: [
+            "himalayas",
+            "jobicy",
+            "remotive",
+            "arbeitnow",
             "greenhouse",
             "lever",
             "ashby",
@@ -68,7 +76,7 @@ class JobSearchRequest(BaseModel):
             "foundit",
         ],
         min_length=1,
-        max_length=9,
+        max_length=13,
     )
     posted_within_days: int | None = Field(default=None, ge=1, le=30)
     salary_min: float | None = Field(default=None, ge=0, le=100_000_000)
@@ -183,7 +191,15 @@ class JobDiscoveryStatusResponse(BaseModel):
 
 
 class DiscoveredJobSaveRequest(BaseModel):
-    provider: Literal["greenhouse", "lever", "ashby"]
+    provider: Literal[
+        "himalayas",
+        "jobicy",
+        "remotive",
+        "arbeitnow",
+        "greenhouse",
+        "lever",
+        "ashby",
+    ]
     external_job_id: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=100)] = None
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     company: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -203,7 +219,7 @@ class DiscoveredJobSaveRequest(BaseModel):
     salary_period: str | None = None
     posted_at: datetime | None = None
     application_deadline: datetime | None = None
-    sources: list[str] = Field(default_factory=list, max_length=9)
+    sources: list[str] = Field(default_factory=list, max_length=13)
     fetched_at: datetime | None = None
     application_status: ApplicationStatus = ApplicationStatus.SAVED
 

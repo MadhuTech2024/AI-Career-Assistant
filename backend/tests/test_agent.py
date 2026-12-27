@@ -275,6 +275,7 @@ def test_agent_public_discovery_uses_real_service_without_enabled_sources(
         _env_file=None,
         database_url="sqlite+pysqlite:///:memory:",
         jwt_secret="test-only-signing-secret-not-for-production-123456",
+        job_discovery_public_feeds_enabled=False,
         automation_greenhouse_boards="",
         automation_lever_sites="",
     )

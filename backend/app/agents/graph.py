@@ -129,6 +129,18 @@ def _final_response_node(state: AgentState) -> dict[str, object]:
                 "Job discovery is unavailable because no approved public job "
                 "boards are configured."
             )
+        elif result["status"] == "failed":
+            message = (
+                "Public job sources could not be reached right now, so no "
+                "live listings could be retrieved. Please try again shortly."
+            )
+        elif result["filtered_count"] == 0:
+            query_label = ", ".join(plan.keywords) if plan.keywords else (plan.search_query or "your search")
+            mode_label = f"{plan.work_mode} " if plan.work_mode else ""
+            message = (
+                f"Searched public job sources for {mode_label}{query_label}, "
+                "and no live listings matched your filters."
+            )
         else:
             message = (
                 f"Discovered {result['discovered_count']} job(s); "

@@ -21,14 +21,18 @@ import api from "../lib/api.js";
 function getErrorMessage(error, operation) {
   const status = error?.response?.status;
   if (operation === "generate") {
+    const serverMessage = error?.response?.data?.error?.message;
     if (status === 504) {
-      return "Gemini took too long to respond. Please retry.";
+      return serverMessage || "Gemini took too long to respond. Please retry.";
     }
     if (status === 503) {
-      return "Gemini is temporarily unavailable.";
+      return serverMessage || "Gemini is temporarily unavailable.";
     }
     if (status === 429) {
-      return "Gemini request quota or rate limit reached.";
+      return serverMessage || "Gemini request quota or rate limit reached.";
+    }
+    if (status === 502 && typeof serverMessage === "string" && serverMessage.trim()) {
+      return serverMessage;
     }
     if (!error?.response) {
       return "Check your backend connection.";

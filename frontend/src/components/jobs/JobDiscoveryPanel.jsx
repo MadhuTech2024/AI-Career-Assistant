@@ -22,6 +22,10 @@ import {
 } from "../../services/jobDiscoveryService.js";
 
 const SOURCES = [
+  "himalayas",
+  "jobicy",
+  "remotive",
+  "arbeitnow",
   "greenhouse",
   "lever",
   "ashby",
@@ -85,6 +89,18 @@ function safeExternalUrl(value) {
       "jobs.lever.co",
       "jobs.eu.lever.co",
       "jobs.ashbyhq.com",
+      "himalayas.app",
+      "jobicy.com",
+      "remotive.com",
+      "arbeitnow.com",
+      "www.arbeitnow.com",
+      "arbeitnow.co.uk",
+      "arbeitnow.fr",
+      "arbeitnow.de",
+      "arbeitnow.es",
+      "arbeitnow.nl",
+      "arbeitnow.ch",
+      "arbeitnow.at",
     ]);
     return url.protocol === "https:" && allowed.has(url.hostname)
       ? url.toString()
@@ -809,6 +825,16 @@ export default function JobDiscoveryPanel({
                             Provider-listed skills: {job.skills.join(", ")}
                           </p>
                         )}
+                        {job.matching_skills?.length > 0 && (
+                          <p className="mt-1 break-words text-[10px] text-emerald-300/80">
+                            Matched skills: {job.matching_skills.join(", ")}
+                          </p>
+                        )}
+                        {job.missing_skills?.length > 0 && (
+                          <p className="mt-1 break-words text-[10px] text-amber-200/80">
+                            Missing skills: {job.missing_skills.join(", ")}
+                          </p>
+                        )}
                         {job.team && (
                           <p className="mt-1 text-[10px] text-slate-500">
                             Team: {job.team}
@@ -859,7 +885,13 @@ export default function JobDiscoveryPanel({
                 </div>
               ) : (
                 <p className="mt-4 rounded-xl border border-dashed border-white/[0.1] px-4 py-8 text-center text-xs text-slate-500">
-                  No public API listings matched these filters. External search links above may show other platform results.
+                  {result.providers?.some(
+                    (provider) =>
+                      provider.integration_type === "public_api" &&
+                      provider.status === "error",
+                  )
+                    ? "One or more public job sources could not be reached right now, so results may be incomplete. Please retry shortly or use the external search links above."
+                    : "No public API listings matched these filters. External search links above may show other platform results."}
                 </p>
               )}
 

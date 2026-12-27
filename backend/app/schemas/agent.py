@@ -53,6 +53,7 @@ class AgentPlan(BaseModel):
         Field(max_length=5),
     ] = Field(default_factory=list)
     location: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
+    work_mode: Literal["remote", "hybrid", "onsite"] | None = None
     experience_level: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
     skills: Annotated[
         list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]],

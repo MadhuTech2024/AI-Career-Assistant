@@ -309,7 +309,7 @@ def test_provider_response_size_is_bounded(monkeypatch) -> None:
         "app.integrations.job_sources.base._validate_provider_host",
         lambda _url: None,
     )
-    body = b"x" * (2 * 1024 * 1024 + 1)
+    body = b"x" * (4 * 1024 * 1024 + 1)
 
     with pytest.raises(JobSourceError) as error:
         asyncio.run(

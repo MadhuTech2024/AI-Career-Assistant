@@ -275,6 +275,7 @@ class Settings(BaseSettings):
 
     # Job discovery configuration
     job_discovery_enabled: bool = True
+    job_discovery_public_feeds_enabled: bool = True
     job_discovery_ashby_boards: str = ""
     job_discovery_lever_eu_sites: str = ""
     job_discovery_cache_ttl_seconds: PositiveInt = 300

@@ -10,7 +10,7 @@ import httpx
 
 from app.automation.job_normalizer import RawJobListing
 
-MAX_PROVIDER_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_PROVIDER_RETRIES = 2
 APPROVED_API_HOSTS = frozenset(
     {
@@ -18,6 +18,10 @@ APPROVED_API_HOSTS = frozenset(
         "api.lever.co",
         "api.eu.lever.co",
         "api.ashbyhq.com",
+        "himalayas.app",
+        "jobicy.com",
+        "remotive.com",
+        "www.arbeitnow.com",
     }
 )
 
@@ -28,6 +32,7 @@ class JobBoard:
     board_name: str
     company_name: str
     api_host: str
+    search_query: str = ""
 
 
 class JobSourceError(Exception):

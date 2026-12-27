@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -87,6 +87,18 @@ def canonicalize_job_url(value: str) -> str:
         "jobs.lever.co",
         "jobs.eu.lever.co",
         "jobs.ashbyhq.com",
+        "himalayas.app",
+        "jobicy.com",
+        "remotive.com",
+        "arbeitnow.com",
+        "www.arbeitnow.com",
+        "arbeitnow.co.uk",
+        "arbeitnow.fr",
+        "arbeitnow.de",
+        "arbeitnow.es",
+        "arbeitnow.nl",
+        "arbeitnow.ch",
+        "arbeitnow.at",
     }:
         raise ValueError("Job URL is not from an approved source.")
     port = parsed.port
@@ -190,6 +202,14 @@ def normalize_job(
                 seen.add(cleaned.casefold())
 
     def safe_datetime(value: object):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            timestamp = float(value)
+            if timestamp > 1e12:
+                timestamp /= 1000.0
+            try:
+                return datetime.fromtimestamp(timestamp, tz=UTC)
+            except (OSError, OverflowError, ValueError):
+                return None
         if not isinstance(value, str) or not value.strip():
             return None
         try:

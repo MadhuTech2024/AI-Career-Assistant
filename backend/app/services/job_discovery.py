@@ -188,12 +188,62 @@ def _matches_experience(actual: str | None, expected: str) -> bool:
     return normalized_actual in aliases.get(normalized_expected, set())
 
 
+import re
+
+ROLE_STOP_WORDS = frozenset(
+    {"find", "me", "for", "a", "an", "the", "role", "roles", "job", "jobs", "opening", "openings", "position", "positions", "remote", "hybrid", "onsite", "on-site", "in", "at", "with"}
+)
+ROLE_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "designer": ("design", "designer"),
+    "design": ("design", "designer"),
+    "developer": ("developer", "engineer", "dev"),
+    "engineer": ("engineer", "developer"),
+    "ux": ("ux", "user experience"),
+    "ui": ("ui", "user interface"),
+}
+
+
+def _keyword_tokens(query: str) -> list[str]:
+    raw_tokens = re.findall(r"[a-z0-9+#./-]+", query.casefold())
+    meaningful = [token for token in raw_tokens if token not in ROLE_STOP_WORDS and len(token) > 1]
+    return meaningful or [token for token in raw_tokens if len(token) > 1]
+
+
+def _token_matches_text(token: str, haystack: str) -> bool:
+    candidates = ROLE_SYNONYMS.get(token, (token,))
+    for candidate in candidates:
+        if re.search(rf"\b{re.escape(candidate)}\b", haystack):
+            return True
+    return False
+
+
+def _matches_keywords(job: DiscoveredJob, keywords: str) -> bool:
+    cleaned = keywords.strip().casefold()
+    if not cleaned:
+        return True
+    title_text = job.title.casefold()
+    if cleaned in title_text:
+        return True
+    tokens = _keyword_tokens(cleaned)
+    if not tokens:
+        return True
+    if all(_token_matches_text(token, title_text) for token in tokens):
+        return True
+    # Only fall back to description matching for single-token queries where the title didn't match.
+    if len(tokens) == 1:
+        haystack = f"{job.title} {job.company} {job.description} {' '.join(job.skills)}".casefold()
+        return _token_matches_text(tokens[0], haystack)
+    return False
+
+
 def _filter_job(job: DiscoveredJob, request: JobSearchRequest) -> bool:
-    keyword_parts = [request.keywords, *request.skills]
-    for keyword in filter(None, keyword_parts):
-        if keyword.casefold() not in (
-            f"{job.title} {job.company} {job.description} {' '.join(job.skills)}"
-        ).casefold():
+    if request.keywords and not _matches_keywords(job, request.keywords):
+        return False
+    for skill in filter(None, request.skills):
+        if not _token_matches_text(
+            skill.casefold().strip(),
+            f"{job.title} {job.company} {job.description} {' '.join(job.skills)}".casefold(),
+        ):
             return False
     if request.company and request.company.casefold() not in job.company.casefold():
         return False
@@ -369,12 +419,47 @@ def _apply_resume_match(
                 )
         return resume.id
     analysis = ResumeAnalysis.model_validate(record.analysis_json)
+    from app.core.config import get_settings
+    from app.services.resume_matcher import (
+        _load_profile_for_resume,
+        score_job_against_profile,
+    )
+
+    profile, _ = _load_profile_for_resume(db, user_id, resume, get_settings())
     resume_skills = {skill.casefold(): skill for skill in analysis.technical_skills}
+    for key, skill in resume_skills.items():
+        if key not in {s.casefold() for s in profile.get("technical_skills", [])}:
+            profile.setdefault("technical_skills", []).append(skill)
     for job in jobs:
         if not job.skills:
-            job.match_explanation = (
-                "The provider did not supply structured required skills; no score was computed."
+            scored = score_job_against_profile(
+                profile,
+                title=job.title,
+                company=job.company,
+                description=job.description,
+                location=job.location,
+                explicit_skills=job.skills,
+                experience_level=job.experience_level,
+                employment_type=job.employment_type,
+                work_mode=job.work_mode,
             )
+            if not scored["matching_skills"] and not scored["missing_skills"]:
+                job.match_score = None
+                job.matching_skills = []
+                job.missing_skills = []
+                job.relevant_resume_highlights = []
+                job.experience_compatibility = "unknown"
+                job.match_explanation = (
+                    "No structured or recognized skills were found in this listing "
+                    "to compute an accurate match score."
+                )
+            else:
+                job.match_score = scored["match_score"]
+                job.matching_skills = scored["matching_skills"]
+                job.missing_skills = scored["missing_skills"]
+                job.relevant_resume_highlights = list(scored["matching_skills"])
+                job.experience_compatibility = scored["experience_compatibility"]
+                job.match_explanation = scored["explanation"]
             continue
         required = {skill.casefold(): skill for skill in job.skills}
         job.matching_skills = [
@@ -494,7 +579,15 @@ async def search_jobs(
         request,
     )
     try:
-        boards = configured_boards(settings, request.sources)
+        effective_query = (
+            request.keywords
+            or (" ".join(request.skills) if request.skills else "")
+        )
+        boards = configured_boards(
+            settings,
+            request.sources,
+            search_query=effective_query,
+        )
     except (ValueError, JobSourceConfigurationError):
         boards = []
         capabilities = [
@@ -627,6 +720,20 @@ def save_discovered_job(
             "Only HTTPS job URLs from supported public providers can be saved.",
         ) from exc
     provider_hosts = {
+        "himalayas": {"himalayas.app"},
+        "jobicy": {"jobicy.com"},
+        "remotive": {"remotive.com"},
+        "arbeitnow": {
+            "arbeitnow.com",
+            "www.arbeitnow.com",
+            "arbeitnow.co.uk",
+            "arbeitnow.fr",
+            "arbeitnow.de",
+            "arbeitnow.es",
+            "arbeitnow.nl",
+            "arbeitnow.ch",
+            "arbeitnow.at",
+        },
         "greenhouse": {
             "boards.greenhouse.io",
             "job-boards.greenhouse.io",

@@ -9,6 +9,12 @@ from app.integrations.job_sources.ashby import AshbyProvider
 from app.integrations.job_sources.base import JobBoard, JobSourceProvider
 from app.integrations.job_sources.greenhouse import GreenhouseProvider
 from app.integrations.job_sources.lever import LeverProvider
+from app.integrations.job_sources.public_feeds import (
+    ArbeitnowProvider,
+    HimalayasProvider,
+    JobicyProvider,
+    RemotiveProvider,
+)
 from app.schemas.job_discovery import (
     ExternalSearchLink,
     JobProvider,
@@ -16,7 +22,15 @@ from app.schemas.job_discovery import (
     ProviderCapability,
 )
 
+PUBLIC_FEED_PROVIDERS: frozenset[str] = frozenset(
+    {"himalayas", "jobicy", "remotive", "arbeitnow"}
+)
+
 API_PROVIDERS: dict[str, JobSourceProvider] = {
+    "himalayas": HimalayasProvider(),
+    "jobicy": JobicyProvider(),
+    "remotive": RemotiveProvider(),
+    "arbeitnow": ArbeitnowProvider(),
     "greenhouse": GreenhouseProvider(),
     "lever": LeverProvider(),
     "ashby": AshbyProvider(),
@@ -44,8 +58,24 @@ EXTERNAL_PROVIDERS: dict[str, tuple[str, str]] = {
 def configured_boards(
     settings: Settings,
     providers: list[JobProvider],
+    *,
+    search_query: str = "",
 ) -> list[JobBoard]:
     boards: list[JobBoard] = []
+    if settings.job_discovery_public_feeds_enabled:
+        for provider_name in ("himalayas", "jobicy", "remotive", "arbeitnow"):
+            if provider_name not in providers:
+                continue
+            adapter = API_PROVIDERS[provider_name]
+            boards.append(
+                JobBoard(
+                    provider=provider_name,
+                    board_name="public",
+                    company_name=adapter.display_name,
+                    api_host=adapter.api_host,
+                    search_query=search_query,
+                )
+            )
     configs = {
         "greenhouse": (
             settings.automation_greenhouse_boards,
@@ -71,9 +101,9 @@ def configured_boards(
             )
             for board in parse_board_setting(raw_value, provider)
         )
-    if len(boards) > 30:
+    if len(boards) > 34:
         raise JobSourceConfigurationError(
-            "No more than 30 public boards may be configured."
+            "No more than 30 employer public boards may be configured."
         )
     return boards
 
@@ -177,7 +207,11 @@ def provider_capabilities(
                     message=(
                         None
                         if count
-                        else "Configure an employer board identifier to enable live listings."
+                        else (
+                            "Public feed discovery is disabled in server configuration."
+                            if provider in PUBLIC_FEED_PROVIDERS
+                            else "Configure an employer board identifier to enable live listings."
+                        )
                     ),
                 )
             )
