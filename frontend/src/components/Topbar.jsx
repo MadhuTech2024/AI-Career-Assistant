@@ -54,6 +54,16 @@ export default function Topbar({ onMenuClick, sidebarOpen = false }) {
   }, [notificationsOpen]);
 
   useEffect(() => {
+    const handleDueUpdated = (event) => {
+      if (typeof event?.detail?.total === "number") {
+        setNotificationTotal(event.detail.total);
+      }
+    };
+    window.addEventListener("reminders:due-updated", handleDueUpdated);
+    return () => window.removeEventListener("reminders:due-updated", handleDueUpdated);
+  }, []);
+
+  useEffect(() => {
     if (!notificationsOpen) return undefined;
     const controller = new AbortController();
     setNotificationsLoading(true);

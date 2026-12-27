@@ -10,14 +10,21 @@ const AGENT_TOOLS = new Set([
 ]);
 
 export async function checkAgentApi({ signal } = {}) {
-  const { data } = await api.get("/test", {
+  const { data } = await api.get("/ai/status", {
+    signal,
+    timeout: 8_000,
+  });
+  if (data?.provider === "gemini" && typeof data?.configured === "boolean") {
+    return data;
+  }
+  const fallback = await api.get("/test", {
     signal,
     timeout: 5_000,
   });
-  if (data?.status !== "ok") {
+  if (fallback?.data?.status !== "ok") {
     throw new Error("The backend health check returned an unexpected response.");
   }
-  return data;
+  return { provider: "gemini", configured: true, status: "ok" };
 }
 
 export async function sendAgentMessage(payload, { signal } = {}) {

@@ -90,6 +90,10 @@ export async function cancelReminder(reminderId, { signal } = {}) {
   return data;
 }
 
+export async function deleteReminder(reminderId, { signal } = {}) {
+  await api.delete(`/reminders/${reminderId}`, { signal });
+}
+
 export async function listReminderNotifications({ limit = 20, signal } = {}) {
   const { data } = await api.get("/reminders/notifications", {
     params: { limit },

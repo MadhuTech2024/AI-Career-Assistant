@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PageHeader from "../components/PageHeader.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import { getJobs } from "../services/jobService.js";
 import { getResumes } from "../services/resumeService.js";
 import {
@@ -321,8 +322,39 @@ function ToolResult({ tool, result }) {
   );
 }
 
+const CHAT_HISTORY_PREFIX = "aca:agent-chat:";
+const MAX_PERSISTED_MESSAGES = 50;
+
+function loadSavedMessages(userId) {
+  if (!userId || typeof window === "undefined") return [createWelcomeMessage()];
+  try {
+    const raw = window.localStorage.getItem(`${CHAT_HISTORY_PREFIX}${userId}`);
+    if (!raw) return [createWelcomeMessage()];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return [createWelcomeMessage()];
+    }
+    const restored = parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item.content === "string" &&
+          (item.role === "user" || item.role === "assistant"),
+      )
+      .slice(-MAX_PERSISTED_MESSAGES)
+      .map((item) => ({
+        ...item,
+        createdAt: item.createdAt ? new Date(item.createdAt) : new Date(),
+      }));
+    return restored.length ? restored : [createWelcomeMessage()];
+  } catch {
+    return [createWelcomeMessage()];
+  }
+}
+
 export default function AgentPage() {
-  const [messages, setMessages] = useState([createWelcomeMessage()]);
+  const { user } = useAuth();
+  const [messages, setMessages] = useState(() => loadSavedMessages(user?.id));
   const [draft, setDraft] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [apiStatus, setApiStatus] = useState("checking");
@@ -395,12 +427,45 @@ export default function AgentPage() {
   const checkConnection = useCallback(async (signal) => {
     setApiStatus("checking");
     try {
-      await checkAgentApi({ signal });
-      if (!signal?.aborted) setApiStatus("reachable");
+      const status = await checkAgentApi({ signal });
+      if (!signal?.aborted) {
+        setApiStatus(status?.configured === false ? "unconfigured" : "reachable");
+      }
     } catch {
       if (!signal?.aborted) setApiStatus("unavailable");
     }
   }, []);
+
+  useEffect(() => {
+    setMessages(loadSavedMessages(user?.id));
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || typeof window === "undefined") return;
+    try {
+      const toSave = messages
+        .filter((msg) => !msg.isError)
+        .slice(-MAX_PERSISTED_MESSAGES)
+        .map((msg) => ({
+          id: msg.id,
+          role: msg.role,
+          content: msg.content,
+          isWelcome: msg.isWelcome,
+          toolsUsed: msg.toolsUsed,
+          structuredResults: msg.structuredResults,
+          createdAt:
+            msg.createdAt instanceof Date
+              ? msg.createdAt.toISOString()
+              : new Date().toISOString(),
+        }));
+      window.localStorage.setItem(
+        `${CHAT_HISTORY_PREFIX}${user.id}`,
+        JSON.stringify(toSave),
+      );
+    } catch {
+      // Ignore storage quota or private-browsing failures.
+    }
+  }, [messages, user?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -522,6 +587,13 @@ export default function AgentPage() {
 
   function handleClearConversation() {
     if (sendingRef.current) return;
+    if (user?.id && typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(`${CHAT_HISTORY_PREFIX}${user.id}`);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
     setMessages([createWelcomeMessage()]);
   }
 
@@ -542,8 +614,9 @@ export default function AgentPage() {
   }
 
   const connectionLabel = {
-    checking: "Checking API…",
-    reachable: "Backend reachable",
+    checking: "Checking AI…",
+    reachable: "Gemini AI ready",
+    unconfigured: "GEMINI_API_KEY missing",
     unavailable: "Backend unavailable",
   }[apiStatus];
 
@@ -564,7 +637,7 @@ export default function AgentPage() {
           >
             {apiStatus === "checking" ? (
               <LoaderCircle aria-hidden="true" className="animate-spin" size={13} />
-            ) : apiStatus === "unavailable" ? (
+            ) : apiStatus === "unavailable" || apiStatus === "unconfigured" ? (
               <AlertCircle aria-hidden="true" size={13} />
             ) : (
               <span
@@ -592,7 +665,7 @@ export default function AgentPage() {
                   Career chat
                 </h2>
                 <p className="mt-0.5 text-[10px] text-slate-500">
-                  Current session only · no backend conversation history
+                  History saved for your account in this browser
                 </p>
               </div>
             </div>

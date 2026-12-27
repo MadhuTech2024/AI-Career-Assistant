@@ -1,5 +1,7 @@
 import {
   AlertCircle,
+  Bell,
+  BellOff,
   BellRing,
   CalendarClock,
   Check,
@@ -9,6 +11,9 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -19,6 +24,7 @@ import {
   cancelReminder,
   completeReminder,
   createReminder,
+  deleteReminder,
   listReminders,
   REMINDER_STATES,
   REMINDER_TYPES,
@@ -26,6 +32,15 @@ import {
   snoozeReminder,
   updateReminder,
 } from "../services/reminderService.js";
+import {
+  getNotificationPermission,
+  isBrowserNotificationsEnabled,
+  isSoundMuted,
+  playReminderChime,
+  requestBrowserNotificationPermission,
+  setBrowserNotificationsEnabled,
+  setSoundMuted,
+} from "../utils/reminderAlerts.js";
 import {
   formatDateTimeInZone,
   getZonedDateTimeInputValue,
@@ -270,6 +285,7 @@ function ReminderCard({
   onComplete,
   onSnooze,
   onCancel,
+  onDelete,
   onRestore,
 }) {
   const isPending = reminder.status === "pending";
@@ -349,10 +365,26 @@ function ReminderCard({
               <button
                 className="button-secondary"
                 disabled={busy}
-                onClick={() => onSnooze(reminder)}
+                onClick={() => onSnooze(reminder, 15 * 60 * 1000, "15 minutes")}
                 type="button"
               >
                 <Clock3 aria-hidden="true" size={14} />
+                15m
+              </button>
+              <button
+                className="button-secondary"
+                disabled={busy}
+                onClick={() => onSnooze(reminder, 60 * 60 * 1000, "1 hour")}
+                type="button"
+              >
+                1h
+              </button>
+              <button
+                className="button-secondary"
+                disabled={busy}
+                onClick={() => onSnooze(reminder, 24 * 60 * 60 * 1000, "1 day")}
+                type="button"
+              >
                 Snooze 1 day
               </button>
               <button
@@ -384,6 +416,16 @@ function ReminderCard({
               >
                 <X aria-hidden="true" size={14} />
                 <span className="sm:hidden">Cancel</span>
+              </button>
+              <button
+                aria-label={`Delete ${reminder.title}`}
+                className="button-secondary text-rose-300 hover:text-rose-200"
+                disabled={busy}
+                onClick={() => onDelete(reminder)}
+                type="button"
+              >
+                <Trash2 aria-hidden="true" size={14} />
+                <span className="sm:hidden">Delete</span>
               </button>
             </>
           )}
@@ -417,6 +459,79 @@ export default function RemindersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
+  const [soundStatus, setSoundStatus] = useState("");
+  const [notifPermission, setNotifPermission] = useState(() =>
+    getNotificationPermission(),
+  );
+  const [browserNotifsOn, setBrowserNotifsOn] = useState(() =>
+    isBrowserNotificationsEnabled(),
+  );
+
+  useEffect(() => {
+    const syncMute = (event) => {
+      if (typeof event?.detail?.muted === "boolean") {
+        setSoundMutedState(event.detail.muted);
+      }
+    };
+    window.addEventListener("reminders:mute-changed", syncMute);
+    return () => window.removeEventListener("reminders:mute-changed", syncMute);
+  }, []);
+
+  function toggleSoundMute() {
+    const next = !soundMuted;
+    setSoundMutedState(next);
+    setSoundMuted(next);
+    setSoundStatus(next ? "Reminder sound muted." : "Reminder sound enabled.");
+    window.dispatchEvent(
+      new CustomEvent("reminders:mute-changed", { detail: { muted: next } }),
+    );
+  }
+
+  async function handleTestSound() {
+    const result = await playReminderChime({ force: true });
+    if (result.played) {
+      setSoundStatus("Test chime played successfully.");
+    } else if (result.reason === "unsupported") {
+      setSoundStatus("Your browser does not support Web Audio playback.");
+    } else {
+      setSoundStatus(
+        "Audio could not play yet. Interact with the page and click Test sound again.",
+      );
+    }
+  }
+
+  async function handleToggleBrowserNotifications() {
+    if (notifPermission === "unsupported") {
+      setSoundStatus("Browser notifications are not supported in this browser.");
+      return;
+    }
+    if (browserNotifsOn && notifPermission === "granted") {
+      setBrowserNotificationsEnabled(false);
+      setBrowserNotifsOn(false);
+      setSoundStatus("Browser notifications disabled.");
+      return;
+    }
+    if (notifPermission === "granted") {
+      setBrowserNotificationsEnabled(true);
+      setBrowserNotifsOn(true);
+      setSoundStatus("Browser notifications enabled.");
+      return;
+    }
+    const result = await requestBrowserNotificationPermission();
+    setNotifPermission(result);
+    if (result === "granted") {
+      setBrowserNotificationsEnabled(true);
+      setBrowserNotifsOn(true);
+      setSoundStatus("Browser notifications enabled.");
+    } else if (result === "denied") {
+      setBrowserNotificationsEnabled(false);
+      setBrowserNotifsOn(false);
+      setSoundStatus(
+        "Browser notification permission was denied. Enable it in browser site settings.",
+      );
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -527,16 +642,25 @@ export default function RemindersPage() {
     );
   }
 
-  function handleSnooze(reminder) {
+  function handleDelete(reminder) {
+    if (!window.confirm(`Delete "${reminder.title}"? This marks the reminder cancelled.`)) return;
+    performAction(
+      reminder,
+      () => deleteReminder(reminder.id),
+      "Reminder deleted.",
+    );
+  }
+
+  function handleSnooze(reminder, delayMs = 24 * 60 * 60 * 1000, label = "1 day") {
     const timezone = reminder.timezone;
-    const snoozedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const snoozedUntil = new Date(Date.now() + delayMs);
     try {
       const localInput = getZonedDateTimeInputValue(snoozedUntil, timezone);
       const iso = zonedDateTimeToIso(localInput, timezone);
       performAction(
         reminder,
         () => snoozeReminder(reminder.id, iso),
-        "Reminder snoozed for one day.",
+        `Reminder snoozed for ${label}.`,
       );
     } catch (caught) {
       setActionError(caught.message);
@@ -607,6 +731,62 @@ export default function RemindersPage() {
           {notice}
         </p>
       )}
+
+      <section
+        aria-label="Reminder alert preferences"
+        className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#11111a] p-4"
+      >
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xs font-semibold text-slate-200">
+            Smart alerts & sound
+          </h2>
+          <p className="mt-1 text-[11px] leading-5 text-slate-500">
+            Sound chimes and alerts fire automatically while this app is open in a browser tab.
+            {notifPermission === "denied" && " Browser notifications are blocked by site settings."}
+          </p>
+          {soundStatus && (
+            <p className="mt-1 text-[11px] text-violet-300" role="status">
+              {soundStatus}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="button-secondary"
+            onClick={toggleSoundMute}
+            type="button"
+          >
+            {soundMuted ? (
+              <VolumeX aria-hidden="true" size={14} />
+            ) : (
+              <Volume2 aria-hidden="true" size={14} />
+            )}
+            {soundMuted ? "Unmute sound" : "Mute sound"}
+          </button>
+          <button
+            className="button-secondary"
+            onClick={() => void handleTestSound()}
+            type="button"
+          >
+            <BellRing aria-hidden="true" size={14} />
+            Test sound
+          </button>
+          <button
+            className="button-secondary"
+            onClick={() => void handleToggleBrowserNotifications()}
+            type="button"
+          >
+            {browserNotifsOn && notifPermission === "granted" ? (
+              <Bell aria-hidden="true" size={14} />
+            ) : (
+              <BellOff aria-hidden="true" size={14} />
+            )}
+            {browserNotifsOn && notifPermission === "granted"
+              ? "Notifications On"
+              : "Enable Notifications"}
+          </button>
+        </div>
+      </section>
 
       <section
         aria-label="Reminder list controls"
@@ -703,6 +883,7 @@ export default function RemindersPage() {
               highlighted={highlightedId === reminder.id}
               key={reminder.id}
               onCancel={handleCancel}
+              onDelete={handleDelete}
               onComplete={(item) =>
                 performAction(
                   item,

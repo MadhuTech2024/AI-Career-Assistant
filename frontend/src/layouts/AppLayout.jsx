@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar.jsx";
 import Topbar from "../components/Topbar.jsx";
+import ReminderAlertMonitor from "../components/ReminderAlertMonitor.jsx";
 import api from "../lib/api.js";
 
 export default function AppLayout() {
@@ -122,6 +123,7 @@ export default function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <ReminderAlertMonitor />
     </div>
   );
 }
