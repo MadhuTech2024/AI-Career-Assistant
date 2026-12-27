@@ -44,6 +44,14 @@ function getCookie(name) {
 }
 
 api.interceptors.request.use((config) => {
+  if (typeof config.url === "string" && config.url.startsWith("/")) {
+    const queryIndex = config.url.indexOf("?");
+    const path = queryIndex === -1 ? config.url : config.url.slice(0, queryIndex);
+    const query = queryIndex === -1 ? "" : config.url.slice(queryIndex);
+    if (path.length > 1 && path.endsWith("/")) {
+      config.url = `${path.replace(/\/+$/, "")}${query}`;
+    }
+  }
   if (accessToken) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${accessToken}`;

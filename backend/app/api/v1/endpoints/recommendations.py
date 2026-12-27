@@ -29,6 +29,7 @@ AuthenticatedUser = Annotated[User, Depends(get_current_user)]
 
 
 @router.get("/", response_model=JobRecommendationsResponse)
+@router.get("", response_model=JobRecommendationsResponse, include_in_schema=False)
 def read_recommendations(
     user: AuthenticatedUser,
     db: DatabaseSession,

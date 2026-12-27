@@ -2,11 +2,31 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/v1/:path*/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ai-career-assistant-portal.vercel.app"
+        }
+      ],
+      "destination": "https://ai-career-assistant-api-opop.onrender.com/api/v1/:path*"
+    },
+    {
       "source": "/api/v1/:path*",
       "has": [
         {
           "type": "host",
           "value": "ai-career-assistant-portal.vercel.app"
+        }
+      ],
+      "destination": "https://ai-career-assistant-api-opop.onrender.com/api/v1/:path*"
+    },
+    {
+      "source": "/api/v1/:path*/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ai-career-assistant-fawn-three.vercel.app"
         }
       ],
       "destination": "https://ai-career-assistant-api-opop.onrender.com/api/v1/:path*"
@@ -22,7 +42,7 @@
       "destination": "https://ai-career-assistant-api-opop.onrender.com/api/v1/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

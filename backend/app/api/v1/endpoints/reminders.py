@@ -49,6 +49,12 @@ def _raise_reminder_error(error: ReminderError) -> None:
     response_model=ReminderResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@router.post(
+    "",
+    response_model=ReminderResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 def post_reminder(
     payload: ReminderCreateRequest,
     user: AuthenticatedUser,
@@ -64,6 +70,7 @@ def post_reminder(
 
 
 @router.get("/", response_model=ReminderListResponse)
+@router.get("", response_model=ReminderListResponse, include_in_schema=False)
 def get_reminders(
     user: AuthenticatedUser,
     db: DatabaseSession,

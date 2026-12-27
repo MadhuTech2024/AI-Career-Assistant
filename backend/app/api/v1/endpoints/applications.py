@@ -45,6 +45,7 @@ AuthenticatedUser = Annotated[User, Depends(get_current_user)]
 
 
 @router.get("/", response_model=ApplicationListResponse)
+@router.get("", response_model=ApplicationListResponse, include_in_schema=False)
 def read_applications(
     user: AuthenticatedUser,
     db: DatabaseSession,
@@ -184,6 +185,11 @@ def read_application_activity(
     "/{application_id}/interviews/",
     response_model=InterviewListResponse,
 )
+@router.get(
+    "/{application_id}/interviews",
+    response_model=InterviewListResponse,
+    include_in_schema=False,
+)
 def read_application_interviews(
     application_id: Annotated[int, Path(ge=1)],
     user: AuthenticatedUser,
@@ -206,6 +212,11 @@ def read_application_interviews(
 @router.get(
     "/{application_id}/reminders/",
     response_model=ReminderListResponse,
+)
+@router.get(
+    "/{application_id}/reminders",
+    response_model=ReminderListResponse,
+    include_in_schema=False,
 )
 def read_application_reminders(
     application_id: Annotated[int, Path(ge=1)],

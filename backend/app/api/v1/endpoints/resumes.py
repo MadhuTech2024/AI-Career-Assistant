@@ -157,6 +157,7 @@ def upload_resume_version(
 
 
 @router.get("/", response_model=ResumeListResponse)
+@router.get("", response_model=ResumeListResponse, include_in_schema=False)
 def list_resumes(
     user: AuthenticatedUser,
     db: DatabaseSession,

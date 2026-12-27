@@ -44,6 +44,12 @@ def _raise_interview_error(error: InterviewError) -> None:
     response_model=InterviewResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@router.post(
+    "",
+    response_model=InterviewResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 def schedule_interview(
     payload: InterviewCreateRequest,
     user: AuthenticatedUser,
@@ -56,6 +62,7 @@ def schedule_interview(
 
 
 @router.get("/", response_model=InterviewListResponse)
+@router.get("", response_model=InterviewListResponse, include_in_schema=False)
 def read_interviews(
     user: AuthenticatedUser,
     db: DatabaseSession,

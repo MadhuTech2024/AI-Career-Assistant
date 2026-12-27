@@ -79,6 +79,12 @@ def _job_response(job: Job, application_status: str | None) -> JobResponse:
     response_model=JobResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@router.post(
+    "",
+    response_model=JobResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
 def create_job(
     payload: JobCreateRequest,
     user: AuthenticatedUser,
@@ -89,6 +95,7 @@ def create_job(
 
 
 @router.get("/", response_model=JobListResponse)
+@router.get("", response_model=JobListResponse, include_in_schema=False)
 def read_jobs(
     user: AuthenticatedUser,
     db: DatabaseSession,
