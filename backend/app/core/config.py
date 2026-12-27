@@ -243,9 +243,9 @@ class Settings(BaseSettings):
 
     # Gemini configuration
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_cover_letter_timeout_ms: int = Field(
-        default=30000,
+        default=25000,
         ge=1000,
         le=30000,
     )

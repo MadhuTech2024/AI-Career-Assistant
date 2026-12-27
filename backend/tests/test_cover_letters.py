@@ -472,6 +472,12 @@ def test_gemini_cover_letter_retries_504_once_then_succeeds(
     assert attempt_completions[1].elapsed_ms >= 0
 
 
+def test_generated_cover_letter_accepts_concise_150_word_letter() -> None:
+    concise = _cover_letter(word_count=150)
+    parsed = GeneratedCoverLetter(cover_letter=concise)
+    assert len(parsed.cover_letter.split()) == 150
+
+
 def test_gemini_cover_letter_repeated_504_is_bounded_and_sanitized(
     monkeypatch,
     caplog,
@@ -673,7 +679,7 @@ def test_gemini_cover_letter_does_not_retry_malformed_response() -> None:
     [
         SimpleNamespace(parsed=None, text=""),
         SimpleNamespace(parsed={"cover_letter": "too short"}),
-        SimpleNamespace(parsed={"cover_letter": _cover_letter(500)}),
+        SimpleNamespace(parsed={"cover_letter": _cover_letter(700)}),
     ],
 )
 def test_gemini_cover_letter_rejects_invalid_or_empty_response(

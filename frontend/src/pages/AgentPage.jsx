@@ -571,7 +571,12 @@ export default function AgentPage() {
 
   function handleStop() {
     const controller = activeRequestRef.current;
-    if (!controller) return;
+    if (!controller) {
+      sendingRef.current = false;
+      setIsSending(false);
+      return;
+    }
+    requestIdRef.current += 1;
     controller.abort();
     activeRequestRef.current = null;
     sendingRef.current = false;

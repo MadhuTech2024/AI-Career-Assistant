@@ -1,7 +1,7 @@
 import api from "../lib/api.js";
 import { invalidateRecommendationsCache } from "./jobService.js";
 
-const RESUME_ANALYSIS_TIMEOUT_MS = 120_000;
+const RESUME_ANALYSIS_TIMEOUT_MS = 60_000;
 
 export async function uploadResume(
   file,

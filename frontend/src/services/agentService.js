@@ -30,7 +30,7 @@ export async function checkAgentApi({ signal } = {}) {
 export async function sendAgentMessage(payload, { signal } = {}) {
   const { data } = await api.post("/agent/chat", payload, {
     signal,
-    timeout: 120_000,
+    timeout: 45_000,
   });
 
   if (

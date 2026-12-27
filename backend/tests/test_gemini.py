@@ -61,7 +61,7 @@ def test_gemini_model_defaults_to_current_flash_model(monkeypatch) -> None:
         jwt_secret="test-only-signing-secret-not-for-production-123456",
     )
 
-    assert settings.gemini_model == "gemini-3.8-flash"
+    assert settings.gemini_model == "gemini-3.5-flash-lite"
 
 
 def test_gemini_client_uses_bounded_sdk_timeout_and_no_long_retries(
@@ -76,8 +76,83 @@ def test_gemini_client_uses_bounded_sdk_timeout_and_no_long_retries(
     _client(make_settings())
 
     options = captured["http_options"]
-    assert options.timeout == 110_000
+    assert options.timeout == 25_000
     assert options.retry_options.attempts == 1
+
+
+def test_analyze_resume_falls_back_on_504_timeout_without_retrying_401() -> None:
+    calls = []
+
+    class FallbackModels:
+        def generate_content(self, **kwargs):
+            calls.append(kwargs["model"])
+            if kwargs["model"] == "gemini-3.8-flash":
+                raise errors.ServerError(
+                    504,
+                    {"error": {"status": "DEADLINE_EXCEEDED", "message": "timeout"}},
+                )
+            return SimpleNamespace(parsed=ResumeAnalysis(
+                overall_score=80,
+                technical_skills=["Python"],
+                soft_skills=[],
+                education=[],
+                work_experience=[],
+                projects=[],
+                strengths=["Clear skills"],
+                weaknesses=[],
+                missing_skills=[],
+                ats_compatibility=80,
+                improvement_recommendations=[],
+                suggested_job_roles=["Backend Developer"],
+            ))
+
+    result = analyze_resume_text(
+        "Python developer resume text.",
+        make_settings(),
+        client=SimpleNamespace(models=FallbackModels()),
+    )
+    assert result.overall_score == 80
+    assert calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+    auth_calls = []
+
+    class AuthFailModels:
+        def generate_content(self, **kwargs):
+            auth_calls.append(kwargs["model"])
+            raise errors.ClientError(
+                401,
+                {"error": {"message": "API key not valid"}},
+            )
+
+    with pytest.raises(GeminiAnalysisError) as exc:
+        analyze_resume_text(
+            "Python developer resume text.",
+            make_settings(),
+            client=SimpleNamespace(models=AuthFailModels()),
+        )
+    assert exc.value.code == "ai_invalid_api_key"
+    assert auth_calls == ["gemini-3.8-flash"]
+
+
+def test_504_deadline_exceeded_maps_to_timeout_not_unavailable() -> None:
+    class TimeoutModels:
+        def generate_content(self, **kwargs):
+            raise errors.ServerError(
+                504,
+                {"error": {"status": "DEADLINE_EXCEEDED", "message": "deadline"}},
+            )
+
+    settings = make_settings().model_copy(
+        update={"gemini_model": "gemini-3.5-flash-lite"}
+    )
+    with pytest.raises(GeminiAnalysisError) as exc:
+        analyze_resume_text(
+            "Python developer resume text.",
+            settings,
+            client=SimpleNamespace(models=TimeoutModels()),
+        )
+    assert exc.value.status_code == 504
+    assert exc.value.code == "ai_provider_timeout"
 
 
 class MockModels:

@@ -22,9 +22,9 @@ class GeneratedCoverLetter(BaseModel):
     @classmethod
     def validate_approximate_length(cls, value: str) -> str:
         word_count = len(value.split())
-        if not 200 <= word_count <= 450:
+        if not 100 <= word_count <= 650:
             raise ValueError(
-                "Cover letter must contain approximately 250 to 400 words."
+                "Cover letter must contain approximately 100 to 650 words."
             )
         return value
 
