@@ -21,18 +21,35 @@ import api from "../lib/api.js";
 function getErrorMessage(error, operation) {
   const status = error?.response?.status;
   if (operation === "generate") {
+    const serverCode = error?.response?.data?.error?.code;
     const serverMessage = error?.response?.data?.error?.message;
+    const safeServerMessage =
+      typeof serverMessage === "string" && serverMessage.trim()
+        ? serverMessage.trim()
+        : "";
     if (status === 504) {
-      return serverMessage || "Gemini took too long to respond. Please retry.";
+      return safeServerMessage || "Gemini took too long to respond. Please retry.";
     }
     if (status === 503) {
-      return serverMessage || "Gemini is temporarily unavailable.";
+      return safeServerMessage || "Gemini is temporarily unavailable.";
     }
     if (status === 429) {
-      return serverMessage || "Gemini request quota or rate limit reached.";
+      return safeServerMessage || "Gemini request quota or rate limit reached.";
     }
-    if (status === 502 && typeof serverMessage === "string" && serverMessage.trim()) {
-      return serverMessage;
+    if (status === 502 && safeServerMessage) {
+      return safeServerMessage;
+    }
+    if (status === 500 && safeServerMessage) {
+      return safeServerMessage;
+    }
+    if (status === 404 && serverCode === "resume_file_unavailable") {
+      return (
+        safeServerMessage ||
+        "The selected resume file is unavailable on the server. Re-upload the resume and try again."
+      );
+    }
+    if (status === 422 && safeServerMessage) {
+      return safeServerMessage;
     }
     if (!error?.response) {
       return "Check your backend connection.";
@@ -212,6 +229,17 @@ export default function CoverLettersPage() {
         },
         { timeout: 65_000 },
       );
+      if (
+        typeof data?.cover_letter !== "string" ||
+        !data.cover_letter.trim()
+      ) {
+        setNotice({
+          type: "error",
+          message: "The AI provider returned an empty cover letter. Please retry.",
+          retryable: true,
+        });
+        return;
+      }
       setGenerated(data);
       setCoverLetter(data.cover_letter);
       setSubject(`Application for ${data.job_title} – ${data.company}`);
@@ -220,7 +248,7 @@ export default function CoverLettersPage() {
         type: "error",
         message: getErrorMessage(error, "generate"),
         retryable:
-          [429, 503, 504].includes(error?.response?.status) ||
+          [429, 500, 502, 503, 504].includes(error?.response?.status) ||
           !error?.response,
       });
     } finally {

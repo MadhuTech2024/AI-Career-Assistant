@@ -153,4 +153,79 @@ describe("CoverLettersPage generation retry", () => {
     expect(screen.getByRole("button", { name: "Retry loading resumes" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry loading jobs" })).toBeTruthy();
   });
+
+  it("generates an editable cover letter while Gmail is disconnected and keeps draft creation disabled", async () => {
+    const user = userEvent.setup();
+    api.post.mockResolvedValueOnce({
+      data: {
+        cover_letter: "Generated draft content for Backend Engineer.",
+        job_title: "Backend Engineer",
+        company: "Example Labs",
+      },
+    });
+
+    renderPage();
+    await screen.findByLabelText("Resume");
+    await user.selectOptions(screen.getByLabelText("Saved job"), "8");
+    await user.click(screen.getByRole("button", { name: "Generate Cover Letter" }));
+
+    const editor = await screen.findByDisplayValue(
+      "Generated draft content for Backend Engineer.",
+    );
+    await user.clear(editor);
+    await user.type(editor, "Edited cover letter text.");
+    expect(editor.value).toBe("Edited cover letter text.");
+    expect(screen.getByRole("button", { name: "Create Gmail Draft" }).disabled).toBe(true);
+  });
+
+  it("surfaces safe backend error messages for 404 unavailable resume, 502, and empty 200 responses", async () => {
+    const user = userEvent.setup();
+    api.post
+      .mockRejectedValueOnce({
+        response: {
+          status: 404,
+          data: {
+            error: {
+              code: "resume_file_unavailable",
+              message: "The resume file is unavailable.",
+            },
+          },
+        },
+      })
+      .mockRejectedValueOnce({
+        response: {
+          status: 502,
+          data: {
+            error: {
+              code: "invalid_ai_response",
+              message: "The AI provider returned an invalid cover letter. Please try again.",
+            },
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          cover_letter: "   ",
+          job_title: "Backend Engineer",
+          company: "Example Labs",
+        },
+      });
+
+    renderPage();
+    await screen.findByLabelText("Resume");
+    await user.selectOptions(screen.getByLabelText("Saved job"), "8");
+    await user.click(screen.getByRole("button", { name: "Generate Cover Letter" }));
+    expect(await screen.findByText("The resume file is unavailable.")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Generate Cover Letter" }));
+    expect(
+      await screen.findByText("The AI provider returned an invalid cover letter. Please try again."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByText("The AI provider returned an empty cover letter. Please retry."),
+    ).toBeTruthy();
+  });
 });
