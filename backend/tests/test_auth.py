@@ -514,9 +514,24 @@ def test_password_reset_email_status_is_safe_and_not_secretive(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["provider"] in {"disabled", "smtp"}
+    assert body["provider"] in {"disabled", "smtp", "resend_api"}
     assert isinstance(body["configured"], bool)
+    assert isinstance(body["https_fallback_available"], bool)
     assert "smtp_password" not in response.text.lower()
+    assert "resend_api_key" not in response.text.lower()
+
+
+def test_ai_status_is_safe_and_exposes_no_secrets(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/v1/ai/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "gemini"
+    assert isinstance(body["configured"], bool)
+    assert isinstance(body["model"], str)
+    assert "api_key" not in response.text.lower()
 
 
 def test_forgot_password_logs_sanitized_delivery_failure_and_keeps_safe_response(

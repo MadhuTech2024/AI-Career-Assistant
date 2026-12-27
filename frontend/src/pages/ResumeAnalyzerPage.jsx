@@ -47,9 +47,15 @@ function friendlyError(error, operation) {
   const code =
     error?.response?.data?.error?.code ||
     error?.response?.data?.detail?.code;
+  const serverMessage =
+    error?.response?.data?.error?.message ||
+    error?.response?.data?.detail?.message;
 
   if (status === 401) return "Your session expired. Sign in again to continue.";
   if (status === 403) return "You don’t have permission to access this resume.";
+  if (code === "resume_file_unavailable") {
+    return "The stored PDF file for this resume is unavailable. Please upload it again.";
+  }
   if (status === 404) return "This resume could not be found. Refresh the library.";
   if (status === 413 || code === "file_too_large") {
     return `This file exceeds the ${MAX_FILE_SIZE_LABEL} upload limit.`;
@@ -71,11 +77,38 @@ function friendlyError(error, operation) {
   if (code === "empty_resume_text") {
     return "No selectable text was found in this PDF. Scanned PDFs cannot be analyzed.";
   }
+  if (code === "ai_response_blocked") {
+    return "The AI provider blocked this request. Check the resume content and retry.";
+  }
   if (status === 422) {
     return "The PDF could not be processed. Check that it is readable and try again.";
   }
-  if (status === 429) {
-    return "AI analysis is temporarily rate limited. Wait a moment and try again.";
+  if (status === 429 || code === "ai_rate_limited") {
+    return serverMessage || "AI analysis is temporarily rate limited. Wait a moment and try again.";
+  }
+  if (code === "ai_invalid_api_key") {
+    return "The backend Gemini API key was rejected. Verify GEMINI_API_KEY in server settings.";
+  }
+  if (code === "ai_model_unavailable") {
+    return "The configured Gemini model is unavailable to the backend project.";
+  }
+  if (code === "ai_provider_access_denied") {
+    return "Gemini denied access for the configured API key. Verify key permissions.";
+  }
+  if (code === "ai_service_unavailable") {
+    return serverMessage || "AI analysis is not configured on the backend server.";
+  }
+  if (status === 504 || code === "ai_provider_timeout") {
+    return "The AI provider timed out while analyzing this resume. Please retry.";
+  }
+  if (code === "ai_provider_unavailable") {
+    return "Gemini is temporarily unavailable. Please retry shortly.";
+  }
+  if (code === "invalid_ai_response") {
+    return "The AI provider returned an invalid analysis response. Please retry.";
+  }
+  if (code === "resume_storage_unavailable" || code === "database_unavailable") {
+    return serverMessage || "Storage is temporarily unavailable. Please try again later.";
   }
   if (status === 502) {
     return "The AI provider could not analyze this resume right now. Please try again.";

@@ -220,7 +220,9 @@ class Settings(BaseSettings):
     csrf_cookie_name: str = "csrf_token"
     csrf_header_name: str = "X-CSRF-Token"
     password_reset_url: str | None = None
-    password_reset_email_mode: Literal["disabled", "smtp"] = "disabled"
+    password_reset_email_mode: Literal["disabled", "smtp", "resend_api"] = "disabled"
+    resend_api_key: SecretStr | None = None
+    resend_from_email: str | None = None
     smtp_host: str | None = None
     smtp_port: PositiveInt | None = None
     smtp_username: str | None = None

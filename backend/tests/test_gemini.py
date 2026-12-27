@@ -173,6 +173,20 @@ def test_gemini_service_reports_unconfigured_provider() -> None:
     assert error.value.code == "ai_service_unavailable"
 
 
+def test_gemini_service_reports_blank_api_key_as_unconfigured() -> None:
+    from pydantic import SecretStr
+
+    settings = make_settings()
+    settings.gemini_api_key = SecretStr("   ")
+
+    with pytest.raises(GeminiAnalysisError) as error:
+        analyze_resume_text("Resume text", settings)
+
+    assert error.value.status_code == 503
+    assert error.value.code == "ai_service_unavailable"
+    assert "GEMINI_API_KEY" in error.value.message
+
+
 def test_gemini_rate_limit_is_mapped_without_provider_details() -> None:
     mock_client = MockClient(
         error=errors.ClientError(429, {"error": {"message": "private provider detail"}})

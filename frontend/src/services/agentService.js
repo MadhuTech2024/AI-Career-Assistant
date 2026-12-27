@@ -53,6 +53,12 @@ export function getAgentErrorMessage(error) {
   if (code === "ai_invalid_api_key") {
     return "The backend Gemini API key was rejected. Ask the administrator to verify the server configuration.";
   }
+  if (code === "ai_provider_access_denied") {
+    return "Gemini denied access for the backend API key. Verify key restrictions and API access.";
+  }
+  if (code === "ai_service_unavailable") {
+    return message || "AI assistant is not configured on the backend server. Set GEMINI_API_KEY in Render.";
+  }
   if (code === "ai_model_unavailable") {
     return "The configured Gemini model is unavailable to the backend project.";
   }

@@ -253,14 +253,19 @@ def _client(
     *,
     timeout_ms: int = DEFAULT_GEMINI_TIMEOUT_MS,
 ) -> genai.Client:
-    if settings.gemini_api_key is None:
+    api_key = (
+        settings.gemini_api_key.get_secret_value().strip()
+        if settings.gemini_api_key is not None
+        else ""
+    )
+    if not api_key:
         raise GeminiAnalysisError(
             503,
             "ai_service_unavailable",
-            "AI analysis is not configured.",
+            "GEMINI_API_KEY is not configured on the backend server.",
         )
     return genai.Client(
-        api_key=settings.gemini_api_key.get_secret_value(),
+        api_key=api_key,
         http_options=types.HttpOptions(
             timeout=timeout_ms,
             retry_options=types.HttpRetryOptions(attempts=1),

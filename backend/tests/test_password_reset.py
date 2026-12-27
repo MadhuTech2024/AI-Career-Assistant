@@ -200,3 +200,132 @@ def test_smtp_timeout_is_safely_reported() -> None:
     assert result.status == "failed"
     assert result.error_category == "timeout"
     assert result.message == "SMTP delivery failed."
+
+
+def test_resend_api_provider_accepts_email_and_reports_status() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        password_reset_email_mode="resend_api",
+        password_reset_url="https://ai-career-assistant-portal.vercel.app/reset-password",
+        resend_api_key="re_test_api_key",
+        resend_from_email="AI Career Assistant <noreply@verified.example.com>",
+    )
+    provider = get_password_reset_email_provider(settings)
+    assert provider.status(settings).configured is True
+    assert provider.status(settings).provider == "resend_api"
+
+    mock_response = Mock(status_code=200)
+    with patch("app.services.password_reset.httpx.post", return_value=mock_response) as post:
+        result = provider.deliver(
+            recipient="person@example.com",
+            reset_token="reset-token-123",
+            settings=settings,
+        )
+
+    assert result.accepted is True
+    assert result.provider == "resend_api"
+    assert result.status == "accepted"
+    post.assert_called_once()
+    call_kwargs = post.call_args.kwargs
+    assert call_kwargs["headers"]["Authorization"] == "Bearer re_test_api_key"
+    assert "token=reset-token-123" in call_kwargs["json"]["text"]
+
+
+def test_resend_api_rejections_are_safely_categorized() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        password_reset_email_mode="resend_api",
+        password_reset_url="https://ai-career-assistant-portal.vercel.app/reset-password",
+        resend_api_key="re_test_api_key",
+        resend_from_email="AI Career Assistant <onboarding@resend.dev>",
+    )
+    provider = get_password_reset_email_provider(settings)
+    for status_code, expected_category in (
+        (401, "authentication"),
+        (403, "sender_or_domain_rejected"),
+        (422, "invalid_sender_or_recipient"),
+        (429, "rate_limited"),
+    ):
+        with patch(
+            "app.services.password_reset.httpx.post",
+            return_value=Mock(status_code=status_code),
+        ):
+            result = provider.deliver(
+                recipient="private@example.com",
+                reset_token="secret-token",
+                settings=settings,
+            )
+        assert result.accepted is False
+        assert result.error_category == expected_category
+
+
+def test_production_smtp_resend_falls_back_to_https_on_blocked_port_timeout() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        environment="production",
+        cookie_secure=True,
+        cors_origins=["https://ai-career-assistant-portal.vercel.app"],
+        password_reset_email_mode="smtp",
+        smtp_host="smtp.resend.com",
+        smtp_port=465,
+        smtp_username="resend",
+        smtp_password="re_prod_test_key",
+        smtp_from_email="AI Career Assistant <noreply@verified.example.com>",
+        smtp_use_tls=True,
+    )
+    with (
+        patch(
+            "app.services.password_reset.smtplib.SMTP_SSL",
+            side_effect=TimeoutError("blocked port 465"),
+        ),
+        patch(
+            "app.services.password_reset.httpx.post",
+            return_value=Mock(status_code=200),
+        ) as post,
+    ):
+        result = get_password_reset_email_provider(settings).deliver(
+            recipient="person@example.com",
+            reset_token="prod-reset-token",
+            settings=settings,
+        )
+
+    assert result.accepted is True
+    assert result.provider == "resend_api"
+    assert result.status == "accepted"
+    post.assert_called_once()
+
+
+def test_production_smtp_resend_does_not_fallback_on_auth_error() -> None:
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        jwt_secret="test-only-signing-secret-not-for-production-123456",
+        environment="production",
+        cookie_secure=True,
+        cors_origins=["https://ai-career-assistant-portal.vercel.app"],
+        password_reset_email_mode="smtp",
+        smtp_host="smtp.resend.com",
+        smtp_port=465,
+        smtp_username="resend",
+        smtp_password="re_prod_test_key",
+        smtp_from_email="AI Career Assistant <noreply@verified.example.com>",
+        smtp_use_tls=True,
+    )
+    with (
+        patch("app.services.password_reset.smtplib.SMTP_SSL") as smtp_ssl,
+        patch("app.services.password_reset.httpx.post") as post,
+    ):
+        smtp_ssl.return_value.login.side_effect = smtplib.SMTPAuthenticationError(
+            535, b"bad auth"
+        )
+        result = get_password_reset_email_provider(settings).deliver(
+            recipient="person@example.com",
+            reset_token="prod-reset-token",
+            settings=settings,
+        )
+
+    assert result.accepted is False
+    assert result.error_category == "authentication"
+    post.assert_not_called()

@@ -16,16 +16,41 @@ from app.schemas.responses import (
 router = APIRouter()
 
 
+@router.get("/ai/status", tags=["system"])
+def ai_status() -> dict:
+    settings = get_settings()
+    configured = bool(
+        settings.gemini_api_key is not None
+        and settings.gemini_api_key.get_secret_value().strip()
+    )
+    return {
+        "provider": "gemini",
+        "configured": configured,
+        "model": settings.gemini_model,
+    }
+
+
 @router.get("/password-reset-email/status", tags=["system"])
 def password_reset_email_status() -> dict:
     settings = get_settings()
     provider = get_password_reset_email_provider(settings)
     status = provider.status(settings)
+    resend_https_fallback = bool(
+        settings.environment.lower() == "production"
+        and settings.password_reset_email_mode == "smtp"
+        and settings.smtp_host
+        and settings.smtp_host.strip().lower() == "smtp.resend.com"
+        and settings.smtp_password is not None
+        and settings.smtp_password.get_secret_value().strip()
+        and settings.smtp_from_email
+        and settings.smtp_from_email.strip()
+    )
     return {
         "provider": status.provider,
         "configured": status.configured,
         "message": status.message,
         "missing_configuration": list(status.missing_configuration),
+        "https_fallback_available": resend_https_fallback,
     }
 
 
